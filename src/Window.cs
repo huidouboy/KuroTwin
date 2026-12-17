@@ -141,16 +141,8 @@ sealed class Tool {
     if(preferred!=null&&inv.platforms.Contains(preferred,StringComparer.OrdinalIgnoreCase))root=inv.platforms.First(s=>String.Equals(preferred,s,StringComparison.OrdinalIgnoreCase));
     else if(inv.platforms.Count==1)root=inv.platforms[0];
     else{
-        Page("检测到多个库洛启动器","请选择要作为主显示的启动器。所选启动器原本自带的游戏位置会作为默认入口显示；其他启动器保持原样，其中的客户端可在之后按 Shift 打开的管理页面里手动添加。",String.Join("\n",inv.platforms));
-        var choices=Get<WrapPanel>("Choices");choices.Children.Clear();
-        foreach(var plat in inv.platforms){
-            string chosen=plat;
-            var b=new Button{Content=chosen,Margin=new Thickness(0,0,0,8),Padding=new Thickness(13,9,13,9),FontSize=13,HorizontalAlignment=HorizontalAlignment.Left,HorizontalContentAlignment=HorizontalAlignment.Left};
-            b.Click+=(s,e)=>{root=chosen;ClearChoices();if(mode=="manage")Manage();else Run();};
-            choices.Children.Add(b);
-        }
-        Visible("Choices",true);
-        Btn("Primary","手动定位",ChooseLauncher);Btn("Other","关闭",()=>w.Close());return;
+        Page("检测到多个库洛启动器","请选择需要配置的 launcher.exe。其他启动器目录将保持原样，其中的客户端可在之后的管理页面用「添加客户端」手动加入。",String.Join("\n",inv.platforms));
+        Btn("Primary","选择启动器",ChooseLauncher);return;
     }
     if(mode=="manage")Manage();else Run();
    }catch(Exception ex){Fail(ex);}
