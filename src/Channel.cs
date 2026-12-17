@@ -43,11 +43,141 @@ sealed class PlanGame {
     public Dictionary<string, string> backupUrl { get; set; }
 }
 
+sealed class PlanExtra {
+    public int uid { get; set; }
+    public string game { get; set; }
+    public string channel { get; set; }
+    public string dir { get; set; }
+    public string identity { get; set; }
+    public string gameId { get; set; }
+    public string resId { get; set; }
+    public string name { get; set; }
+    public bool installed { get; set; }
+    public string version { get; set; }
+    public List<string> bundles { get; set; }
+}
+
 sealed class ChannelPlan {
     public int schema { get; set; }
     public string launcherRoot { get; set; }
     public string launcherVersion { get; set; }
     public Dictionary<string, PlanGame> games { get; set; }
+    public List<PlanExtra> extras { get; set; }
+}
+
+sealed class ExtraItem {
+    public int uid { get; set; }
+    public string game { get; set; }
+    public string channel { get; set; }
+    public string dir { get; set; }
+    public string identity { get; set; }
+    public string gameId { get; set; }
+    public string resId { get; set; }
+    public string name { get; set; }
+}
+
+sealed class ExtrasFile {
+    public int schema { get; set; }
+    public int nextUid { get; set; }
+    public List<ExtraItem> items { get; set; }
+}
+
+// 管理页面“添加/移除其他客户端”使用的持久化列表（保存在启动器目录 KuroBiliBackup\extras.json）
+static class ExtrasStore {
+    internal static string PathFor(string root) { return Path.Combine(root, "KuroBiliBackup", "extras.json"); }
+    internal static ExtrasFile Load(string root) {
+        ExtrasFile f = null;
+        try { if (File.Exists(PathFor(root))) f = ChanFiles.ReadJson<ExtrasFile>(PathFor(root)); } catch { f = null; }
+        if (f == null) f = new ExtrasFile();
+        f.schema = 1;
+        if (f.items == null) f.items = new List<ExtraItem>();
+        if (f.nextUid < 1) f.nextUid = 1 + f.items.Select(x => x.uid).DefaultIfEmpty(0).Max();
+        return f;
+    }
+    internal static void Save(string root, ExtrasFile f) { ChanFiles.WriteJson(PathFor(root), f); }
+    static bool Overlaps(string a, string b) {
+        try {
+            string fa = Path.GetFullPath(a).TrimEnd(Path.DirectorySeparatorChar);
+            string fb = Path.GetFullPath(b).TrimEnd(Path.DirectorySeparatorChar);
+            return String.Equals(fa, fb, StringComparison.OrdinalIgnoreCase)
+                || fa.StartsWith(fb + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                || fb.StartsWith(fa + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        } catch { return false; }
+    }
+    internal static ExtraItem Add(string root, string game, string channel, string dir, out string error) {
+        error = null;
+        if (game != "ww" && game != "pgr") { error = "未知游戏类型。"; return null; }
+        if (channel != ChanFiles.Off && channel != ChanFiles.Bili) { error = "未知渠道类型。"; return null; }
+        string full;
+        try {
+            if (String.IsNullOrWhiteSpace(dir) || dir.IndexOfAny(new[] { '"', '\n', '\r' }) >= 0) throw new ArgumentException();
+            full = Path.GetFullPath(dir.TrimEnd('\\'));
+        } catch { error = "所选目录无效。"; return null; }
+        if (full.Length <= 3 || Path.GetPathRoot(full).TrimEnd('\\').Length + 1 >= full.Length) { error = "不能选择磁盘根目录，请选择游戏目录或空文件夹。"; return null; }
+        string rootFull = Path.GetFullPath(root).TrimEnd('\\');
+        foreach (var reserved in new[] { Path.Combine(rootFull, "kr_game_cache"), Path.Combine(rootFull, "KuroBiliBackup") }) {
+            if (Overlaps(full, reserved)) { error = "不能选择启动器内部目录。"; return null; }
+        }
+        string exe = game == "ww" ? "Wuthering Waves.exe" : "PGR.exe";
+        if (Directory.Exists(full)) {
+            bool hasCfg = File.Exists(Path.Combine(full, "launcherDownloadConfig.json"));
+            bool hasExe = File.Exists(Path.Combine(full, exe));
+            if (hasCfg && !hasExe) { error = "所选目录中的游戏客户端与所选游戏不符（缺少 " + exe + "）。"; return null; }
+            if (!hasCfg) {
+                bool nonEmpty = false; try { nonEmpty = Directory.EnumerateFileSystemEntries(full).Any(); } catch { nonEmpty = true; }
+                if (nonEmpty) { error = "所选文件夹已有其他文件。请选择完整的游戏客户端目录（含 " + exe + " 和 launcherDownloadConfig.json），或选择一个空文件夹用于以后下载。"; return null; }
+            }
+        }
+        var file = Load(root);
+        var planFile = Path.Combine(rootFull, "KuroBiliBackup", "channels", "plan.json");
+        if (File.Exists(planFile)) {
+            try {
+                var plan = ChanFiles.ReadJson<ChannelPlan>(planFile);
+                if (plan != null && plan.games != null) foreach (var kv in plan.games) {
+                    if (kv.Value != null && !String.IsNullOrEmpty(kv.Value.dir) && Overlaps(full, kv.Value.dir)) { error = "该目录与默认共享游戏目录重叠，请选择另一个目录。"; return null; }
+                }
+                if (plan != null && plan.extras != null) foreach (var ex in plan.extras) {
+                    if (ex != null && !String.IsNullOrEmpty(ex.dir) && Overlaps(full, ex.dir)) { error = "该目录已经被另一个额外客户端使用。"; return null; }
+                }
+            } catch { }
+        }
+        foreach (var it in file.items) {
+            if (Overlaps(full, it.dir)) { error = "该目录已经被另一个额外客户端使用。"; return null; }
+        }
+        int n = 2;
+        foreach (var it in file.items) {
+            if (it.game != game || it.channel != channel) continue;
+            var m = System.Text.RegularExpressions.Regex.Match(it.identity ?? "", "(\\d+)$");
+            int v; if (m.Success && int.TryParse(m.Groups[1].Value, out v)) n = Math.Max(n, v + 1);
+        }
+        string identity, gid, title, chLabel;
+        if (game == "ww") {
+            title = "鸣潮";
+            if (channel == ChanFiles.Off) { identity = "AkiExtra" + n; gid = "G152E" + n; chLabel = "官服"; }
+            else { identity = "AkiBiliExtra" + n; gid = "G152BE" + n; chLabel = "B服"; }
+        } else {
+            title = "战双帕弥什";
+            if (channel == ChanFiles.Off) { identity = "HaruExtra" + n; gid = "G148E" + n; chLabel = "官服"; }
+            else { identity = "HaruBiliExtra" + n; gid = "G148BE" + n; chLabel = "B服"; }
+        }
+        int uid = file.nextUid;
+        while (file.items.Any(x => x.uid == uid)) uid++;
+        var item = new ExtraItem {
+            uid = uid, game = game, channel = channel, dir = full,
+            identity = identity, gameId = gid, resId = (20000 + uid).ToString(CultureInfo.InvariantCulture),
+            name = title + "（" + chLabel + "·" + n + "）"
+        };
+        file.items.Add(item);
+        file.nextUid = uid + 1;
+        Save(root, file);
+        return item;
+    }
+    internal static bool Remove(string root, int uid) {
+        var file = Load(root);
+        int removed = file.items.RemoveAll(x => x.uid == uid);
+        if (removed > 0) Save(root, file);
+        return removed > 0;
+    }
 }
 
 sealed class ChannelVariant {
@@ -61,6 +191,7 @@ sealed class GameState {
     public string dir { get; set; }
     public string store { get; set; }
     public string packFile { get; set; }
+    public string baseGame { get; set; }
     public List<string> processNames { get; set; }
     public Dictionary<string, List<string>> identities { get; set; }
     public Dictionary<string, List<string>> gameIds { get; set; }
@@ -280,7 +411,7 @@ static class ChanFiles {
     }
     internal static byte[] HttpGetBytes(string url, int timeoutMs, CancellationToken ct) {
         var req = (HttpWebRequest)WebRequest.Create(url);
-        req.UserAgent = "KuroTwin/1.2 (Windows x64)";
+        req.UserAgent = "KuroTwin/1.3 (Windows x64)";
         req.Timeout = timeoutMs; req.ReadWriteTimeout = timeoutMs; req.AllowAutoRedirect = true;
         using (ct.Register(req.Abort))
         using (var resp = (HttpWebResponse)req.GetResponse())
@@ -396,7 +527,7 @@ static class ChanFiles {
                 }
                 string url = cdn + "/" + (baseUrl.Length > 0 ? baseUrl + "/" : "") + path;
                 var req = (HttpWebRequest)WebRequest.Create(url);
-                req.UserAgent = "KuroTwin/1.2 (Windows x64)";
+                req.UserAgent = "KuroTwin/1.3 (Windows x64)";
                 req.Timeout = 30000; req.ReadWriteTimeout = 60000; req.AllowAutoRedirect = true;
                 if (have > 0) req.AddRange(have);
                 using (ct.Register(req.Abort))
@@ -636,7 +767,7 @@ sealed class ChannelRuntime {
             g.nextRefreshTicks = 0;
         } else {
             // 两个渠道版本暂时不同：不直接对比（公共文件差异会混进来），沿用已知差异路径
-            if (g.paths == null || g.paths.Count == 0) g.paths = ChanFiles.LoadBaseline(String.Equals(g.dir, null) ? "" : FindGameKey(g));
+            if (g.paths == null || g.paths.Count == 0) g.paths = ChanFiles.LoadBaseline(!String.IsNullOrEmpty(g.baseGame) ? g.baseGame : FindGameKey(g));
             var keep = new HashSet<string>(g.paths, StringComparer.Ordinal);
             g.channels[ChanFiles.Off] = new ChannelVariant {
                 version = null,
@@ -794,10 +925,12 @@ static class ChannelSetup {
     internal static string PlanPath(string root) { return Path.Combine(ChannelsDir(root), "plan.json"); }
     internal static string GuardPath(string root) { return Path.Combine(BackupDir(root), GuardName + ".exe"); }
 
-    internal static void StopGuard() {
+    internal static int StopGuard() {
+        int closed = 0;
         foreach (var p in System.Diagnostics.Process.GetProcessesByName(GuardName)) {
-            using (p) { try { if (!p.HasExited) { p.Kill(); p.WaitForExit(3000); } } catch { } }
+            using (p) { try { if (!p.HasExited) { p.Kill(); p.WaitForExit(3000); closed++; } } catch { } }
         }
+        return closed;
     }
     internal static void RemoveAutostart() {
         try {
@@ -872,8 +1005,16 @@ static class ChannelSetup {
         var cfg = LoadOrNewConfig(root);
         string configPath = ConfigPath(root);
         bool anyInstalled = false;
+        var expectedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        Action<string, long, long> progress = (status, done, total) => {
+            if (poster == null) return;
+            int pct = total > 0 ? (int)Math.Min(100, done * 100 / total) : -1;
+            string text = total > 0 ? String.Format(CultureInfo.InvariantCulture, "{0}（{1:F0} / {2:F0} MB）", status, done / 1048576.0, total / 1048576.0) : status;
+            poster(text, pct);
+        };
         foreach (var kv in plan.games ?? new Dictionary<string, PlanGame>()) {
             string key = kv.Key; var pg = kv.Value;
+            expectedKeys.Add(key);
             GameState g;
             bool fresh = !cfg.games.TryGetValue(key, out g) || g == null || !String.Equals(g.dir, pg.dir, StringComparison.OrdinalIgnoreCase) || !String.Equals(g.exe, pg.exe, StringComparison.OrdinalIgnoreCase);
             if (fresh) {
@@ -882,6 +1023,7 @@ static class ChannelSetup {
                 cfg.games[key] = g;
             }
             FillGame(g, pg, StoreDirFor(root, key, pg.dir));
+            g.baseGame = key;
             string installedVer = ChannelRuntime.InstalledVersion(g);
             if (installedVer == null) {
                 g.applied = null; g.paths = new List<string>(); g.classifiedVersion = null;
@@ -889,12 +1031,6 @@ static class ChannelSetup {
             }
             anyInstalled = true;
             var runtime = new ChannelRuntime(cfg, configPath);
-            Action<string, long, long> progress = (status, done, total) => {
-                if (poster == null) return;
-                int pct = total > 0 ? (int)Math.Min(100, done * 100 / total) : -1;
-                string text = total > 0 ? String.Format(CultureInfo.InvariantCulture, "{0}（{1:F0} / {2:F0} MB）", status, done / 1048576.0, total / 1048576.0) : status;
-                poster(text, pct);
-            };
             try {
                 ChannelRuntime runtime2 = runtime;
                 lock (cfg) {
@@ -944,9 +1080,85 @@ static class ChannelSetup {
                 notes.Add(pg.title + "：共享包体初始化未完成（" + ex.Message + "）；守护会在切换到对应入口时重试。");
             }
         }
+        // 额外添加的客户端：每个目录独立，只服务它添加时选定的渠道
+        foreach (var extra in plan.extras ?? new List<PlanExtra>()) {
+            if (extra == null || extra.uid <= 0 || String.IsNullOrEmpty(extra.dir) || String.IsNullOrEmpty(extra.channel)) continue;
+            string key = "x" + extra.uid;
+            expectedKeys.Add(key);
+            PlanGame basePg;
+            if (plan.games == null || !plan.games.TryGetValue(extra.game ?? "", out basePg) || basePg == null) continue;
+            string exe = basePg.exe;
+            GameState g;
+            bool fresh = !cfg.games.TryGetValue(key, out g) || g == null || !String.Equals(g.dir, extra.dir, StringComparison.OrdinalIgnoreCase) || !String.Equals(g.exe, exe, StringComparison.OrdinalIgnoreCase);
+            if (fresh) {
+                if (g != null && !String.IsNullOrEmpty(g.store)) ClearDir(g.store);
+                g = new GameState();
+                cfg.games[key] = g;
+            }
+            g.title = extra.name; g.exe = exe; g.dir = extra.dir; g.store = StoreDirFor(root, key, extra.dir);
+            g.packFile = basePg.packFile; g.baseGame = extra.game;
+            g.processNames = basePg.processNames ?? new List<string>();
+            string ch = extra.channel; string other = ch == ChanFiles.Off ? ChanFiles.Bili : ChanFiles.Off;
+            g.identities = new Dictionary<string, List<string>> { { ch, new List<string> { extra.identity } }, { other, new List<string>() } };
+            g.gameIds = new Dictionary<string, List<string>> { { ch, new List<string> { extra.gameId } }, { other, new List<string>() } };
+            g.configUrl = basePg.configUrl; g.backupUrl = basePg.backupUrl; g.legacyDirs = new List<string>();
+            if (g.channels == null) g.channels = new Dictionary<string, ChannelVariant>();
+            if (g.paths == null) g.paths = new List<string>();
+            if (g.remoteVersion == null) g.remoteVersion = new Dictionary<string, string>();
+            string localVer = ChannelRuntime.InstalledVersion(g);
+            if (localVer == null) {
+                g.applied = null; g.paths = new List<string>(); g.classifiedVersion = null;
+                notes.Add("额外客户端 " + extra.name + " 尚未安装；在启动器对应入口下载完成后会自动准备该渠道组件。");
+                continue;
+            }
+            anyInstalled = true;
+            var runtime = new ChannelRuntime(cfg, configPath);
+            try {
+                lock (cfg) {
+                    if (g.classifiedVersion != null && g.classifiedVersion.StartsWith("partial:", StringComparison.Ordinal)) g.nextRefreshTicks = 0;
+                    bool partialFresh = g.classifiedVersion == "partial:" + localVer && DateTime.UtcNow.Ticks < g.nextRefreshTicks;
+                    if (!partialFresh && (g.paths == null || g.paths.Count == 0 || g.classifiedVersion != localVer)) {
+                        runtime.RefreshClassification(g, localVer, progress, ct);
+                    }
+                    if (g.paths == null || g.paths.Count == 0) throw new InvalidDataException("未能识别渠道差异文件。");
+                    string src = ChannelRuntime.DetectSourceChannel(g);
+                    if (g.applied != src) g.applied = null;
+                    ChannelRuntime.Absorb(g, src);
+                    g.applied = src;
+                    runtime.Save();
+                    string rvSrc = null, rvFixed = null;
+                    if (g.remoteVersion != null) { g.remoteVersion.TryGetValue(src, out rvSrc); g.remoteVersion.TryGetValue(ch, out rvFixed); }
+                    string label = ch == ChanFiles.Bili ? "B 服" : "官服";
+                    if (src == ch) {
+                        if (rvFixed == localVer) {
+                            var v = g.channels[ch];
+                            if (!ChannelRuntime.StoreSizesMatch(g, ch, v.files, true)) {
+                                runtime.SyncChannel(g, ch, progress, ct);
+                                ChannelRuntime.Apply(g, ch);
+                            } else {
+                                v.version = localVer;
+                                if (!ChannelRuntime.AppliedMatches(g, ch)) ChannelRuntime.Apply(g, ch);
+                            }
+                            notes.Add("额外客户端已就绪：" + extra.name + "（" + label + "，独立画面设置目录）。");
+                        } else {
+                            notes.Add(extra.name + "：检测到新版本，请先在启动器更新该客户端；登录组件会在更新后自动同步。");
+                        }
+                    } else if (rvFixed == null || rvFixed == localVer) {
+                        runtime.SyncChannel(g, ch, progress, ct);
+                        ChannelRuntime.Apply(g, ch);
+                        runtime.Save();
+                        notes.Add("额外客户端已就绪：" + extra.name + "（已自动配置为" + label + "，独立画面设置目录）。");
+                    } else {
+                        notes.Add(extra.name + "：" + label + " 暂未更新到该客户端版本，待其更新后再使用。");
+                    }
+                }
+            } catch (OperationCanceledException) { throw; } catch (Exception ex) {
+                notes.Add(extra.name + "：额外客户端初始化未完成（" + ex.Message + "）；守护会在选中该入口时重试。");
+            }
+        }
         lock (cfg) {
-            // 清理已不在计划中的游戏
-            foreach (var key in cfg.games.Keys.Where(k => plan.games == null || !plan.games.ContainsKey(k)).ToList()) {
+            // 清理已不在计划中的游戏（包括移除的额外客户端）
+            foreach (var key in cfg.games.Keys.Where(k => !expectedKeys.Contains(k)).ToList()) {
                 ClearDir(cfg.games[key].store); cfg.games.Remove(key);
             }
             ChanFiles.WriteJson(configPath, cfg);
@@ -980,10 +1192,12 @@ static class ChannelSetup {
         ChanFiles.InitTls();
         string configPath = ConfigPath(root);
         bool ok = true;
+        ChannelConfig savedCfg = null;
         if (File.Exists(configPath)) {
             ChannelConfig cfg = null;
             try { cfg = ChanFiles.ReadJson<ChannelConfig>(configPath); } catch { cfg = null; }
             if (cfg != null && cfg.games != null) {
+                savedCfg = cfg;
                 var runtime = new ChannelRuntime(cfg, configPath);
                 Action<string, long, long> progress = (status, done, total) => {
                     if (poster == null) return;
@@ -993,6 +1207,8 @@ static class ChannelSetup {
                 foreach (var kv in cfg.games) {
                     var g = kv.Value;
                     if (g == null || String.IsNullOrEmpty(g.dir)) continue;
+                    // 额外添加的客户端目录保持它自己的渠道组件（还原后会删除管理仓库，但游戏目录里的链接文件不会丢失）
+                    if (kv.Key.StartsWith("x", StringComparison.OrdinalIgnoreCase)) continue;
                     try {
                         if (ChannelRuntime.InstalledVersion(g) == null) { g.applied = null; continue; }
                         if (g.applied != null && g.applied != ChanFiles.Off) {
@@ -1009,6 +1225,13 @@ static class ChannelSetup {
             }
         }
         if (ok) {
+            // 清理所有组件仓库（包括可能位于其他盘符的额外客户端仓库）
+            if (savedCfg != null && savedCfg.games != null) {
+                foreach (var kv in savedCfg.games) {
+                    var g = kv.Value;
+                    if (g != null && !String.IsNullOrEmpty(g.store)) ClearDir(g.store);
+                }
+            }
             try { if (File.Exists(GuardPath(root))) File.Delete(GuardPath(root)); } catch { }
             try { if (Directory.Exists(ChannelsDir(root))) Directory.Delete(ChannelsDir(root), true); } catch { }
         }

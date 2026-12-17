@@ -32,7 +32,7 @@ sealed class Tool {
        Get<Image>("Logo").Source=frames.OrderBy(x=>Math.Abs(x.PixelWidth-96)).First();
        w.Icon=frames.OrderBy(x=>Math.Abs(x.PixelWidth-48)).First();
     }
-    foreach(string name in new[]{"Primary","Other","Extra"}){
+    foreach(string name in new[]{"Primary","Other","Extra","More","Aux"}){
         var b=Get<Button>(name);b.Click+=(s,e)=>{Action a;if(handlers.TryGetValue(b,out a))a();};
     }
     Get<Button>("Copy").Click+=(s,e)=>{if(!String.IsNullOrEmpty(dest)){try{Clipboard.SetText(dest);Get<Button>("Copy").Content="已复制";}catch{Get<TextBox>("Where").SelectAll();}}};
@@ -46,12 +46,14 @@ sealed class Tool {
  void Btn(string name,string label,Action action) {
     var b=Get<Button>(name);b.Content=label;b.IsEnabled=true;Visible(name,true);Visible("Actions",true);handlers[b]=action;
  }
+ void ClearChoices(){var panel=Get<WrapPanel>("Choices");panel.Children.Clear();Visible("Choices",false);}
  void Page(string title,string description,string detail=null,string status=null) {
     locked=false;
     Text("TitleText",title);Text("Info",description);Text("Detail",detail);Text("Foot","按住 Shift 启动可管理或还原配置");
     Visible("DetailBox",!String.IsNullOrEmpty(detail));
     Visible("InstallBox",false);Visible("Actions",false);Visible("Meter",status!=null);
-    foreach(var name in new[]{"Primary","Other","Extra"})Visible(name,false);
+    foreach(var name in new[]{"Primary","Other","Extra","More","Aux"})Visible(name,false);
+    ClearChoices();
     handlers.Clear();
     if(status!=null)Meter(status,-1);
  }
@@ -67,12 +69,57 @@ sealed class Tool {
     if(dlg.ShowDialog(w)==true){manual=Path.GetDirectoryName(dlg.FileName);mode="apply";Scan(root,true);}
  }
  void Manage() {
-    Page("管理双服配置","鸣潮和战双的官服、B 服共用同一份游戏文件；切换入口时后台守护会自动切换登录组件。还原会移除新增入口和守护，不会卸载游戏。",root+"\n版本  "+inv.roots[root]+(manual==null?"":"\n定位  "+manual));
+    var extras=ExtrasStore.Load(root);
+    string detail=root+"\n版本  "+inv.roots[root]+(manual==null?"":"\n定位  "+manual);
+    if(extras.items.Count>0){
+        detail+="\n额外客户端（独立目录与画面设置）：";
+        foreach(var it in extras.items)detail+="\n  "+it.name+"（"+(it.channel==ChanFiles.Off?"官服":"B服")+"）  "+it.dir;
+    }
+    Page("管理双服配置","鸣潮和战双的官服、B 服共用同一份游戏文件；可额外添加其他客户端目录，添加后会以同样的方式显示在启动器左侧并保留各自独立的画面设置。还原会移除新增入口、守护和额外客户端配置，不会删除游戏文件。",detail);
     Btn("Primary","配置并打开",()=>{mode="apply";Run();});
-    Btn("Other","定位游戏",ChooseGame);
-    Btn("Extra","还原原版",()=>{
-        if(MessageBox.Show(w,"移除双服入口与自动切服守护，并把游戏目录切回官服登录组件？所有游戏文件都会保留。","还原原版",MessageBoxButton.OKCancel,MessageBoxImage.Question)==MessageBoxResult.OK){mode="restore";Run();}
+    Btn("Other","添加客户端",AddChoosePage);
+    Btn("Extra","移除客户端",RemoveListPage);
+    Btn("More","定位游戏",ChooseGame);
+    Btn("Aux","还原原版",()=>{
+        if(MessageBox.Show(w,"移除双服入口、额外客户端入口与自动切服守护，并把默认游戏目录切回官服登录组件？所有游戏文件都会保留。","还原原版",MessageBoxButton.OKCancel,MessageBoxImage.Question)==MessageBoxResult.OK){mode="restore";Run();}
     });
+ }
+ void AddChoosePage(){
+    var extras=ExtrasStore.Load(root);
+    Page("添加其他客户端","选择要添加的游戏与渠道，然后选择该客户端的游戏目录（已有客户端选包含 Wuthering Waves.exe / PGR.exe 的目录，新下载可选空文件夹）。每个额外客户端都有独立的画面设置文件，选中入口时会自动切换到所选渠道。",root+(extras.items.Count>0?"\n已添加 "+extras.items.Count+" 个额外客户端":""));
+    Btn("Primary","鸣潮 · 官服",()=>ChooseExtraDir("ww",ChanFiles.Off));
+    Btn("Other","鸣潮 · B服",()=>ChooseExtraDir("ww",ChanFiles.Bili));
+    Btn("Extra","战双 · 官服",()=>ChooseExtraDir("pgr",ChanFiles.Off));
+    Btn("More","战双 · B服",()=>ChooseExtraDir("pgr",ChanFiles.Bili));
+    Btn("Aux","返回",Manage);
+ }
+ void ChooseExtraDir(string game,string channel){
+    if(!File.Exists(ChannelSetup.PlanPath(root))){MessageBox.Show(w,"请先点击「配置并打开」完成基础配置，再添加其他客户端。","添加客户端",MessageBoxButton.OK,MessageBoxImage.Information);return;}
+    string title=(game=="ww"?"鸣潮":"战双帕弥什")+"（"+(channel==ChanFiles.Off?"官服":"B服")+"）";
+    string exe=game=="ww"?"Wuthering Waves.exe":"PGR.exe";
+    using(var f=new Forms.FolderBrowserDialog{Description="选择"+title+"的游戏目录：已有客户端请选择包含 "+exe+" 的目录；也可以选择空文件夹用于以后在启动器里下载。",ShowNewFolderButton=true}){
+        if(f.ShowDialog()!=Forms.DialogResult.OK)return;
+        string error;var item=ExtrasStore.Add(root,game,channel,f.SelectedPath,out error);
+        if(item==null){MessageBox.Show(w,error??"添加失败。","添加客户端",MessageBoxButton.OK,MessageBoxImage.Warning);return;}
+        mode="apply";Run();
+    }
+ }
+ void RemoveListPage(){
+    var extras=ExtrasStore.Load(root);
+    Page("移除已添加的客户端","选择要移除的额外客户端入口。只会移除启动器里的入口和后台组件，不会删除对应的游戏目录和画面设置文件。",root);
+    var panel=Get<WrapPanel>("Choices");panel.Children.Clear();
+    foreach(var it in extras.items){
+        var item=it;string label=item.name+"  ·  "+item.dir;
+        var b=new Button{Content=label,Margin=new Thickness(0,0,0,8),Padding=new Thickness(13,9,13,9),FontSize=13,HorizontalAlignment=HorizontalAlignment.Left,HorizontalContentAlignment=HorizontalAlignment.Left};
+        b.Click+=(s,e)=>{
+            if(MessageBox.Show(w,"移除额外客户端入口“"+item.name+"”？\n不会删除游戏目录："+item.dir,"移除客户端",MessageBoxButton.OKCancel,MessageBoxImage.Question)==MessageBoxResult.OK){
+                ExtrasStore.Remove(root,item.uid);ClearChoices();mode="apply";Run();
+            }
+        };
+        panel.Children.Add(b);
+    }
+    Visible("Choices",extras.items.Count>0);
+    Btn("Primary","返回",Manage);
  }
  async void Scan(string preferred=null,bool exact=false,bool afterInstall=false) {
    try{
@@ -94,8 +141,16 @@ sealed class Tool {
     if(preferred!=null&&inv.platforms.Contains(preferred,StringComparer.OrdinalIgnoreCase))root=inv.platforms.First(s=>String.Equals(preferred,s,StringComparison.OrdinalIgnoreCase));
     else if(inv.platforms.Count==1)root=inv.platforms[0];
     else{
-        Page("检测到多个库洛启动器","请选择需要配置的 launcher.exe。其他目录将保持原样。",String.Join("\n",inv.platforms));
-        Btn("Primary","选择启动器",ChooseLauncher);return;
+        Page("检测到多个库洛启动器","请选择要作为主显示的启动器。所选启动器原本自带的游戏位置会作为默认入口显示；其他启动器保持原样，其中的客户端可在之后按 Shift 打开的管理页面里手动添加。",String.Join("\n",inv.platforms));
+        var choices=Get<WrapPanel>("Choices");choices.Children.Clear();
+        foreach(var plat in inv.platforms){
+            string chosen=plat;
+            var b=new Button{Content=chosen,Margin=new Thickness(0,0,0,8),Padding=new Thickness(13,9,13,9),FontSize=13,HorizontalAlignment=HorizontalAlignment.Left,HorizontalContentAlignment=HorizontalAlignment.Left};
+            b.Click+=(s,e)=>{root=chosen;ClearChoices();if(mode=="manage")Manage();else Run();};
+            choices.Children.Add(b);
+        }
+        Visible("Choices",true);
+        Btn("Primary","手动定位",ChooseLauncher);Btn("Other","关闭",()=>w.Close());return;
     }
     if(mode=="manage")Manage();else Run();
    }catch(Exception ex){Fail(ex);}
@@ -108,6 +163,11 @@ sealed class Tool {
     var poster=new Action<string,int>((s,n)=>{w.Dispatcher.BeginInvoke(new Action(()=>{if(!done)Meter(s,n);}));});
     string desc=await Task.Run(()=>{
         var lines=new List<string>();
+        if(mode=="apply"||mode=="restore"){
+            poster("正在关闭库洛启动器与切服守护…",-1);
+            var closed=Blocker.AutoClose(root);
+            if(closed!=null&&closed.Count>0)lines.Add("已自动关闭："+String.Join("、",closed));
+        }
         string first=Engine.Run(inv,root,mode,manual);
         if(!String.IsNullOrEmpty(first))lines.Add(first);
         if(mode=="apply"){

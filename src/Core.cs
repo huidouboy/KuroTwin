@@ -16,9 +16,9 @@ using System.Net;
 using System.Threading.Tasks;
 
 [assembly:AssemblyTitle("双服助手")]
-[assembly:AssemblyDescription("鸣潮、战双官服及 B 服共享包体助手（非官方）")]
-[assembly:AssemblyVersion("1.2.0.0")]
-[assembly:AssemblyFileVersion("1.2.0.0")]
+[assembly:AssemblyDescription("鸣潮、战双官服及 B 服共享包体、多客户端助手（非官方）")]
+[assembly:AssemblyVersion("1.3.0.0")]
+[assembly:AssemblyFileVersion("1.3.0.0")]
 
 static class Trust {
  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
@@ -154,6 +154,51 @@ sealed class Inventory {
  }
 }
 
+// 自动关闭阻挡助手继续运行的进程：切服守护、库洛启动器（含托盘）以及正在运行的游戏
+static class Blocker {
+ internal static List<string> AutoClose(string root) {
+    var closed=new List<string>();
+    try{ if(ChannelSetup.StopGuard()>0) closed.Add("切服守护"); }catch{}
+    string rootFull=null, launcherExe=null;
+    try{ rootFull=Path.GetFullPath(root).TrimEnd('\\')+Path.DirectorySeparatorChar; launcherExe=Path.GetFullPath(Inventory.Launcher(root)); }catch{}
+    // 启动器相关进程（只结束属于当前启动器目录的进程）
+    foreach(string name in new[]{"launcher_updater","KRInstallExternal","launcher_main"}){
+      foreach(var p in Process.GetProcessesByName(name)) using(p){
+        try{
+          if(p.HasExited) continue;
+          string path=null; try{ path=p.MainModule.FileName; }catch{}
+          if(rootFull!=null && path!=null && !Path.GetFullPath(path).StartsWith(rootFull,StringComparison.OrdinalIgnoreCase)) continue;
+          p.Kill(); p.WaitForExit(3000);
+          if(!closed.Contains("库洛启动器")) closed.Add("库洛启动器");
+        }catch{}
+      }
+    }
+    foreach(var p in Process.GetProcessesByName("launcher")) using(p){
+      try{
+        if(p.HasExited) continue;
+        string path=null; try{ path=p.MainModule.FileName; }catch{}
+        if(launcherExe!=null && path!=null && String.Equals(Path.GetFullPath(path),launcherExe,StringComparison.OrdinalIgnoreCase)){
+          p.Kill(); p.WaitForExit(3000);
+          if(!closed.Contains("库洛启动器")) closed.Add("库洛启动器");
+        }
+      }catch{}
+    }
+    // 正在运行的游戏（先尝试正常关闭窗口，超时后结束进程）
+    foreach(string name in new[]{"Wuthering Waves","Client-Win64-Shipping","PGR"}){
+      foreach(var p in Process.GetProcessesByName(name)) using(p){
+        try{
+          if(p.HasExited) continue;
+          try{ p.CloseMainWindow(); }catch{}
+          if(!p.WaitForExit(1200)){ p.Kill(); p.WaitForExit(3500); }
+          if(!closed.Contains("游戏进程")) closed.Add("游戏进程");
+        }catch{}
+      }
+    }
+    for(int i=0;i<16 && Inventory.Running(root);i++) Thread.Sleep(250);
+    return closed;
+ }
+}
+
 sealed class Scratch : IDisposable {
   internal readonly string dir=Path.Combine(Path.GetTempPath(),"KuroDual-"+Guid.NewGuid().ToString("N"));
   internal Scratch(){Directory.CreateDirectory(dir);}
@@ -191,6 +236,7 @@ static class Engine {
           string line;
           while((line=process.StandardOutput.ReadLine())!=null){
               if(line=="!commit"){
+                 if(mode!="check" && Inventory.Running(root)) Blocker.AutoClose(root);
                  busy=Inventory.Running(root);
                  send(busy?"busy":Inventory.Version(root)==version?"ok":"启动器版本已变化");
               }else if(line=="!access")access=true;

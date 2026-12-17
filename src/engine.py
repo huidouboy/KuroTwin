@@ -237,11 +237,34 @@ def resolve_game_dir(game, raw, manual):
     info=infos.get(chosen) or installed_info(chosen,game)
     return {'dir':chosen,'legacy':legacy,'installed':info['installed'],'version':info['version'],'bundles':info['bundles'],'manual':manual_dir==chosen}
 
-def update_cache(raw, ww_dir, pgr_dir):
-    if raw is None and ww_dir==valid_game_dir(P/WOFFICIAL) and pgr_dir==valid_game_dir(P/DEFAULT_CN):
+def load_extras():
+    path=P/'KuroBiliBackup'/'extras.json'
+    if not path.is_file(): return []
+    try: obj=readjson(path)
+    except Exception as e: raise ValueError('额外客户端配置无法读取：'+str(e))
+    items=obj.get('items') if isinstance(obj,dict) else None
+    if not isinstance(items,list): return []
+    out=[]
+    for it in items:
+        if not isinstance(it,dict): continue
+        game=str(it.get('game','')); channel=str(it.get('channel',''))
+        if game not in ('ww','pgr') or channel not in ('official','bilibili'): raise ValueError('额外客户端配置中存在未知游戏或渠道。')
+        for k in ('dir','identity','gameId','resId','name'):
+            check(isinstance(it.get(k),str) and it.get(k),'额外客户端配置缺少字段：'+k)
+        check(re.fullmatch(r'\d+',str(it.get('uid',''))) is not None and int(it['uid'])>0,'额外客户端编号异常')
+        check(re.fullmatch(r'[A-Za-z0-9_]+',it['identity']) and re.fullmatch(r'[A-Za-z0-9_]+',it['gameId']) and re.fullmatch(r'\d+',it['resId']),'额外客户端标识异常')
+        out.append(dict(it,uid=int(it['uid'])))
+    return out
+
+def update_cache(raw, ww_dir, pgr_dir, extras=None):
+    extras=extras or []
+    if raw is None and not extras and ww_dir==valid_game_dir(P/WOFFICIAL) and pgr_dir==valid_game_dir(P/DEFAULT_CN):
         return None
     model,entries=cache(raw) if raw else ({},[])
-    keep=[e for e in entries if str(e.get('resId')) not in ('10003','10004','10011','10012')]
+    base_ids={'10003','10004','10011','10012'}
+    def stale_extra(rid):
+        return rid.isdigit() and int(rid)>=20001
+    keep=[e for e in entries if str(e.get('resId')) not in base_ids and not stale_extra(str(e.get('resId','')))]
     added=[]
     for lvl in ('HD','UHD','SD'):
         added.append({'resId':'10003','bundleName':lvl,'installDirPath':str(ww_dir)})
@@ -249,6 +272,12 @@ def update_cache(raw, ww_dir, pgr_dir):
     added.append({'resId':'10011','bundleName':'default','installDirPath':str(pgr_dir)})
     for lvl in ('HD','UHD','SD'):
         added.append({'resId':'10004','bundleName':lvl,'installDirPath':str(ww_dir)})
+    for ex in extras:
+        if ex['game']=='ww':
+            for lvl in ('HD','UHD','SD'):
+                added.append({'resId':str(ex['resId']),'bundleName':lvl,'installDirPath':str(ex['dir'])})
+        else:
+            added.append({'resId':str(ex['resId']),'bundleName':'default','installDirPath':str(ex['dir'])})
     new_entries=keep+added
     model['resources']=json.dumps(new_entries,ensure_ascii=False,separators=(',',':')) if isinstance(model.get('resources',''),str) else new_entries
     return encode(model)
@@ -368,26 +397,29 @@ def frontend(original):
         style=z.read(css).decode('utf8')
         check('harubili' not in code.lower() and 'akibili' not in code.lower() and '/src/assets/games/aki/game-icon.png' in code and '/src/assets/games/haru/game-icon.png' in code and
               'launcher-sidebar-game-item__icon' in style,'界面素材结构已变化')
-        # 复用战双图标、徽标、默认背景，不改变运行时的游戏标识。
-        code,n=re.subn(r'/src/assets/games/\$\{(\w+)\}/',r'/src/assets/games/${\1==="harubili"?"haru":\1==="akibili"?"aki":\1}/',code)
+        # 复用原版图标、徽标、默认背景；额外添加的客户端身份以 Aki/Haru 开头即可复用同一套素材。
+        def icon(m):
+            v=m.group(1)
+            return '/src/assets/games/${'+v+'.startsWith("haru")?"haru":'+v+'.startsWith("aki")?"aki":'+v+'}/'
+        code,n=re.subn(r'/src/assets/games/\$\{(\w+)\}/',icon,code)
         check(n==3,'内置图片定位逻辑变化')
         store=re.findall(r'const (\w+)=\w+\("multiGame",\(\)=>',code)
         check(len(store)==1 and 'servers:' in code and 'gameKey:' in code,'多游戏状态结构变化')
-        # 仅展示类请求使用 B 服原始路径，不能将 G148B 用作真实 CDN 目录。
+        # 仅展示类请求使用真实渠道路径；G148B/G152B 以及额外客户端的合成 gameId 都不能直接当 CDN 目录。
         def path(m):
             typ,v,action=m.groups()
-            orig='${'+v+'.appId}_${'+v+'.appKey}/${'+v+'.gameId}/${'+v+'.serverCode}'
-            def prefix(key,alias,rid,gid):
-                server=store[0]+'().games.find(x=>x.gameKey==="'+key+'").servers.find(x=>x.gameId==="'+alias+'")'
-                cond=v+'.gameId==="'+alias+'"&&'+v+'.serverCode==="bilibili"'
-                return cond+'?"'+rid+'_"+'+server+'.appKey+"/'+gid+'/bilibili":'
-            return '/launcher/'+typ+'/${'+prefix('harubili',GID,'10011','G148')+prefix('akibili',WID,'10004','G152')+'`'+orig+'`}/'+action
+            js=('(()=>{const k='+v+'.gameId||"";const w=k.indexOf("G152")===0,p=k.indexOf("G148")===0;'
+                'if(!w&&!p)return '+v+'.appId+"_"+'+v+'.appKey+"/"+'+v+'.gameId+"/"+'+v+'.serverCode;'
+                'let s=null;try{for(const g of '+store[0]+'().games)for(const x of g.servers)if(x.gameId==='+v+'.gameId)s=x}catch(err){}'
+                'const ak=(s&&s.appKey)||'+v+'.appKey;'
+                'return '+v+'.serverCode==="bilibili"?((w?"10004":"10011")+"_"+ak+"/"+(w?"G152":"G148")+"/bilibili"):("10003_"+ak+"/"+(w?"G152":"G148")+"/"+'+v+'.serverCode)})()')
+            return '/launcher/'+typ+'/${'+js+'}/'+action
         pat=r'/launcher/(app|game)/\$\{(\w+)\.appId\}_\$\{\2\.appKey\}/\$\{\2\.gameId\}/\$\{\2\.serverCode\}/(social|information|background|switch\.json)'
         check(sorted(m[2] for m in re.findall(pat,code))==['background','information','social','switch.json'],'展示资源地址结构变化')
         code=re.sub(pat,path,code)
         style+="""
-.launcher-sidebar-game-item[data-entry-key="HaruBili" i]::after,
-.launcher-sidebar-game-item[data-entry-key="AkiBili" i]::after {
+.launcher-sidebar-game-item[data-entry-key^="HaruBili" i]::after,
+.launcher-sidebar-game-item[data-entry-key^="AkiBili" i]::after {
  content:"B";position:absolute;bottom:1px;right:0;pointer-events:none;z-index:20;
  width:16px;height:16px;border-radius:6px;border:1.5px solid #151728;
  display:grid;place-items:center;color:white;background:#008db9;
@@ -402,7 +434,7 @@ def frontend(original):
         check(z.testzip() is None,'界面包验证失败')
     return out.getvalue()
 
-def layout(raw,remove=False,level='HD',installed=None):
+def layout(raw,remove=False,level='HD',installed=None,extras=None):
     if remove and raw is None:return None
     d=decode(raw) if raw else {}
     d.setdefault('sidebarGames',[])
@@ -411,37 +443,87 @@ def layout(raw,remove=False,level='HD',installed=None):
     d.setdefault('pcDevicePromptSuppressions',[])
     items=d['sidebarGames']
     recent=d['recentGames']
+    extras=extras or []
     if remove:
-        d['sidebarGames']=[i for i in items if i.get('gameIdentity') not in (IDENT,WAVE)]
-        recent.pop(IDENT,None)
-        recent.pop(WAVE,None)
+        keep={'Aki','Haru'}
+        d['sidebarGames']=[i for i in items if i.get('gameIdentity') in keep]
+        for k in list(recent.keys()):
+            if k not in keep: recent.pop(k,None)
         scope=d.get('activeGameScope') or {}
-        if scope.get('gameIdentity')==WAVE or scope.get('gameId')==WID:
-            last=(recent.get('Aki') or {}).get('bundleName')
-            d['activeGameScope']=dict(gameIdentity='Aki',gameId='G152',bundleName=last if last in LEVELS else 'HD')
-        if scope.get('gameIdentity')==IDENT or scope.get('gameId')==GID:
-            d['activeGameScope']={'gameIdentity':'Haru','gameId':'G148','bundleName':'default'}
+        if scope.get('gameIdentity') not in keep or scope.get('gameId') not in ('G152','G148'):
+            ident=str(scope.get('gameIdentity','')); gid=str(scope.get('gameId',''))
+            if ident.lower().startswith('haru') or gid.startswith('G148'):
+                d['activeGameScope']={'gameIdentity':'Haru','gameId':'G148','bundleName':'default'}
+            else:
+                last=(recent.get('Aki') or {}).get('bundleName')
+                d['activeGameScope']=dict(gameIdentity='Aki',gameId='G152',bundleName=last if last in LEVELS else 'HD')
         return raw if raw and decode(raw)==d else encode(d)
     avail=[x for x in LEVELS if installed and x in installed]
     if not avail: avail=[level if level in LEVELS else 'HD']
+    base_names=['Aki','Haru',IDENT,WAVE]
+    extra_names=[e['identity'] for e in extras]
+    canonical=base_names+extra_names
+    check(len(set(x.lower() for x in canonical))==len(canonical),'额外客户端标识与已有入口冲突')
     fresh=not any(i.get('gameIdentity')==WAVE for i in items)
-    for name in ['Aki','Haru',IDENT,WAVE]:
-        found=[i for i in items if i['gameIdentity'].lower()==name.lower()]
-        check(not found or (len(found)==1 and found[0]['gameIdentity']==name),'侧栏存在重复或不兼容的条目')
-        if not found:
-            items.append({'gameIdentity':name})
+    new_items=[]; seen=set()
+    for it in items:
+        n=it.get('gameIdentity')
+        if n in canonical and n not in seen:
+            new_items.append(it); seen.add(n)
+    for name in canonical:
+        if name not in seen:
+            new_items.append({'gameIdentity':name}); seen.add(name)
+    d['sidebarGames']=new_items
+    for k in list(recent.keys()):
+        if k not in canonical: recent.pop(k,None)
     recent[IDENT]={'gameId':GID,'bundleName':'default'}
     prior_aki=(recent.get('Aki') or {}).get('bundleName')
     pref=prior_aki if prior_aki in avail else avail[0]
     recent[WAVE]=dict(gameId=WID,bundleName=pref)
+    for e in extras:
+        av=[x for x in (e.get('avail') or [])]
+        if not av: av=avail if e['game']=='ww' else ['default']
+        prior=(recent.get(e['identity']) or {}).get('bundleName')
+        bundle=prior if prior in av else av[0]
+        recent[e['identity']]={'gameId':e['gameId'],'bundleName':bundle}
     scope=d.get('activeGameScope') or {}
     if fresh or not scope:
         d['activeGameScope']=dict(gameIdentity=WAVE,gameId=WID,bundleName=pref)
-    elif (scope.get('gameIdentity')==WAVE or scope.get('gameId')==WID) and scope.get('bundleName') not in avail:
+    elif scope.get('gameIdentity')==WAVE or scope.get('gameId')==WID:
+        if scope.get('bundleName') not in avail:
+            d['activeGameScope']=dict(gameIdentity=WAVE,gameId=WID,bundleName=pref)
+    elif scope.get('gameIdentity') in extra_names:
+        e=next(x for x in extras if x['identity']==scope.get('gameIdentity'))
+        av=[x for x in (e.get('avail') or [])]
+        if not av: av=avail if e['game']=='ww' else ['default']
+        if scope.get('gameId')!=e['gameId'] or scope.get('bundleName') not in av:
+            d['activeGameScope']=dict(gameIdentity=e['identity'],gameId=e['gameId'],bundleName=d['recentGames'][e['identity']]['bundleName'])
+    cur=d.get('activeGameScope') or {}
+    if cur.get('gameIdentity') not in canonical:
         d['activeGameScope']=dict(gameIdentity=WAVE,gameId=WID,bundleName=pref)
     return raw if raw and decode(raw)==d else encode(d)
 
-def build_plan(config,ww,pgr,entry,waveinfo):
+def extra_entries(config,wave,entry,extras):
+    aki=one(config,'Aki','G152'); haru=one(config,'Haru','G148')
+    result=[]
+    for item in extras:
+        game=item['game']; ch=item['channel']; d=Path(item['dir'])
+        if game=='ww' and ch=='official': e=copy.deepcopy(aki)
+        elif game=='ww': e=copy.deepcopy(wave)
+        elif game=='pgr' and ch=='official': e=copy.deepcopy(haru)
+        else: e=copy.deepcopy(entry)
+        e['gameId']=item['gameId']; e['gameIdentity']=item['identity']; e['resId']=str(item['resId'])
+        e['gameStatus']='online'; e['gameDirName']=d.name
+        e['gameName']={'zh-Hans':item['name']}
+        if game=='pgr':
+            e['gameProfilePath']=''
+        else:
+            for pack in e.get('bundles',[]):
+                pack['bundleDirName']=d.name
+        result.append(e)
+    return result
+
+def build_plan(config,ww,pgr,entry,waveinfo,extras=None):
     aki=one(config,'Aki','G152'); haru=one(config,'Haru','G148')
     wave=wave_channel()
     return {
@@ -472,6 +554,7 @@ def build_plan(config,ww,pgr,entry,waveinfo):
                 'backupUrl':{'official':haru['backUpConfigUrl'],'bilibili':entry['backUpConfigUrl']},
             },
         },
+        'extras':extras or [],
     }
 
 def process(p,paths,mode,manual=None):
@@ -523,6 +606,7 @@ def process(p,paths,mode,manual=None):
     config=decode(orig)
     check(config['feappMD5'].lower()==md5(origweb),'原版界面与配置不配套')
     plan=None
+    extras_plan=[]
     if mode=='restore':
         newconfig,newweb=orig,origweb
         newicon=None if known(ICON,ico) else ico
@@ -540,6 +624,33 @@ def process(p,paths,mode,manual=None):
         ww=resolve_game_dir('ww',olddata,ww_manual)
         pgr=resolve_game_dir('pgr',olddata,pgr_manual)
         check(not overlaps(ww['dir'],pgr['dir']),'鸣潮与战双的游戏目录不能相同或相互包含。')
+        # 额外客户端：独立目录、固定渠道，保留各自的画面设置文件
+        extras_raw=load_extras()
+        layout_extras=[]; seen_ident=set(); seen_gid=set(); seen_rid=set(); seen_dirs=[]
+        base_identities={'aki','haru',IDENT.lower(),WAVE.lower()}
+        base_gameids={'g152','g148',GID.lower(),WID.lower()}
+        base_resids={'10003','10004','10011','10012'}
+        for it in extras_raw:
+            ed=absolute(it['dir'])
+            check(ed is not None and len(ed.drive)==2,'额外客户端目录无效：'+str(it['dir']))
+            ed=ed.resolve()
+            check(len(ed.parts)>1 and len(ed.name)>0 and ed!=P and ed not in P.parents,'额外客户端目录位置不受支持：'+str(ed))
+            for area in [P/'kr_game_cache',P/'KuroBiliBackup',P/ACTIVE_VERSION]:
+                check(not overlaps(ed,area),'额外客户端目录与启动器内部文件冲突：'+str(ed))
+            check(not overlaps(ed,ww['dir']) and not overlaps(ed,pgr['dir']),'额外客户端目录不能与默认共享目录相同或相互包含：'+str(ed))
+            for other in seen_dirs: check(not overlaps(ed,other),'两个额外客户端不能使用相同或相互包含的目录：'+str(ed))
+            ident=it['identity']; gid=it['gameId']; rid=str(it['resId'])
+            check(ident.lower() not in base_identities and ident.lower() not in seen_ident,'额外客户端标识冲突：'+ident)
+            check(gid.lower() not in base_gameids and gid.lower() not in seen_gid,'额外客户端游戏 ID 冲突：'+gid)
+            check(rid not in base_resids and rid not in seen_rid,'额外客户端资源编号冲突：'+rid)
+            seen_ident.add(ident.lower()); seen_gid.add(gid.lower()); seen_rid.add(rid); seen_dirs.append(ed)
+            info=installed_info(ed,it['game'])
+            if ed.exists() and not info['installed']:
+                check(ed.is_dir() and not any(ed.iterdir()),'额外客户端目录已被其他文件占用，且不是完整客户端：'+str(ed))
+            ex={'uid':it['uid'],'game':it['game'],'channel':it['channel'],'dir':str(ed),'identity':ident,'gameId':gid,'resId':rid,'name':it['name'],'installed':bool(info['installed']),'version':info['version'],'bundles':list(info['bundles'] or [])}
+            extras_plan.append(ex)
+            av=[x for x in LEVELS if it['game']=='ww' and info['installed'] and x in (info['bundles'] or [])]
+            layout_extras.append({'identity':ident,'gameId':gid,'game':it['game'],'channel':it['channel'],'avail':av})
         wave,wicon=wave_entry(config,paths,ww['dir'].name)
         check(waveico is None or known(WICON,waveico) or waveico==wicon,'已有未识别的鸣潮 B 服图标')
         entry,newicon=source_for(config,paths,ico,pgr['dir'].name)
@@ -549,19 +660,22 @@ def process(p,paths,mode,manual=None):
             check(verified(p,relative,newicon),'原版战双图标校验不符')
         # 两个渠道的游戏程序共用本地资料，禁止卸载器清理另一服的截图和个人文件。
         one(config,'Haru','G148')['gameProfilePath']=''
-        config['games'].extend([entry,wave])
+        extras_built=extra_entries(config,wave,entry,extras_raw)
+        config['games'].extend([entry,wave]+extras_built)
         newweb=frontend(origweb)
         config['feappMD5']=md5(newweb)
         newconfig=encode(config)
         decoded=decode(newconfig)
+        for ex_built in reversed(extras_built):
+            check(decoded['games'].pop()==ex_built,'额外客户端条目校验失败')
         check(decoded['games'].pop()==wave and decoded['games'].pop()==entry,'B 服条目校验失败')
         decoded['feappMD5']=decode(orig)['feappMD5']
         expected=decode(orig)
         one(expected,'Haru','G148')['gameProfilePath']=''
         check(decoded==expected,'其他游戏配置发生变化')
-        newdata=update_cache(olddata,ww['dir'],pgr['dir'])
+        newdata=update_cache(olddata,ww['dir'],pgr['dir'],extras_plan)
         if newdata is None: newdata=olddata
-        newui=layout(ui,level=(ww['bundles'][0] if ww['bundles'] else 'HD'),installed=ww['bundles'])
+        newui=layout(ui,level=(ww['bundles'][0] if ww['bundles'] else 'HD'),installed=ww['bundles'],extras=layout_extras)
         if not (store/'platform_ui_state.bin.original').exists():
             prior=contents(trial/'platform_ui_state.bin.original') or ui
             if prior:save(store/'platform_ui_state.bin.original',prior)
@@ -576,7 +690,7 @@ def process(p,paths,mode,manual=None):
             if sha(data) not in hist: hist.append(sha(data))
         if before!=record:
             backups.append((meta,contents(meta),json.dumps(record,indent=2).encode()))
-        plan=build_plan(config,ww,pgr,entry,wave)
+        plan=build_plan(config,ww,pgr,entry,wave,extras_plan)
     changes=[(p/WICON,waveico,wicon),(p/ICON,ico,newicon),(p/WEB,web,newweb),(p/CONF,cfg,newconfig),(p.parent/STATE,ui,newui)]
     if newdata!=olddata:
         changes.append((P/DATA,olddata,newdata))
@@ -584,6 +698,8 @@ def process(p,paths,mode,manual=None):
         print('共享包体目录：')
         print('  鸣潮：',ww['dir'],'（'+('已识别 '+str(ww['version']) if ww['installed'] else '未安装')+'）')
         print('  战双：',pgr['dir'],'（'+('已识别 '+str(pgr['version']) if pgr['installed'] else '未安装')+'）')
+        for ex in extras_plan:
+            print('  额外：',ex['name'],'（'+('官服' if ex['channel']=='official' else 'B 服')+'，'+('已识别 '+str(ex['version']) if ex['installed'] else '未安装')+'）：',ex['dir'])
     if mode=='check':
         print('需要应用双服配置。' if any(x!=y for _,x,y in changes) else '双服配置已就绪。')
         summary()

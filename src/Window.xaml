@@ -39,11 +39,14 @@
   <Border Name="DetailBox" Background="#192531" Padding="15,13" CornerRadius="8" Margin="0,20,0,0" Visibility="Collapsed">
     <TextBlock Name="Detail" Foreground="#C3D6E1" FontFamily="Microsoft YaHei UI" FontSize="13" LineHeight="21" MaxHeight="300" TextTrimming="CharacterEllipsis"/>
   </Border>
+  <WrapPanel Name="Choices" Margin="0,18,0,0" Visibility="Collapsed"/>
   <StackPanel Name="Meter" Margin="0,25,0,5">
    <ProgressBar Name="Progress" Height="5" Foreground="#5CE4DE" Background="#2A3744" BorderThickness="0" IsIndeterminate="True" />
    <TextBlock Name="Status" Foreground="#90ADBF" FontSize="13" Margin="0,12,0,0" Text="检查本机安装记录…"/>
   </StackPanel>
   <WrapPanel Name="Actions" HorizontalAlignment="Right" Margin="0,26,0,0">
+   <Button Name="Aux" Visibility="Collapsed" Margin="0,0,10,0"/>
+   <Button Name="More" Visibility="Collapsed" Margin="0,0,10,0"/>
    <Button Name="Extra" Visibility="Collapsed" Margin="0,0,10,0"/>
    <Button Name="Other" Visibility="Collapsed" Margin="0,0,10,0"/>
    <Button Name="Primary" Background="#5CE4DE" Foreground="#06252A" FontWeight="Bold" MinWidth="135" Visibility="Collapsed"/>
