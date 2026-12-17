@@ -124,7 +124,7 @@ sealed class Tool {
  }
  void AddChoosePage(){
     var extras=ExtrasStore.Load(root);
-    Page("添加其他客户端","选择要添加的游戏与渠道，然后选择该客户端的游戏目录（已有客户端选包含 Wuthering Waves.exe / PGR.exe 的目录，新下载可选空文件夹）。每个额外客户端都有独立的画面设置文件，选中入口时会自动切换到所选渠道。",root+(extras.items.Count>0?"\n已添加 "+extras.items.Count+" 个额外客户端":""));
+    Page("添加其他客户端","选择要添加的游戏与渠道，然后选择该客户端的游戏目录（已有客户端选包含 Wuthering Waves.exe / PGR.exe 的目录，新下载可选空文件夹）。同一个游戏目录可以分别添加一次官服和 B 服，组成像默认入口那样共用目录并自动切服的一对入口；每个额外目录拥有自己的画面设置文件。",root+(extras.items.Count>0?"\n已添加 "+extras.items.Count+" 个额外客户端":""));
     Btn("Primary","鸣潮 · 官服",()=>ChooseExtraDir("ww",ChanFiles.Off));
     Btn("Other","鸣潮 · B服",()=>ChooseExtraDir("ww",ChanFiles.Bili));
     Btn("Extra","战双 · 官服",()=>ChooseExtraDir("pgr",ChanFiles.Off));

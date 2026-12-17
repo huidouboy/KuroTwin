@@ -104,6 +104,10 @@ static class ExtrasStore {
                 || fb.StartsWith(fa + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
         } catch { return false; }
     }
+    static bool SameDir(string a, string b) {
+        try { return String.Equals(Path.GetFullPath(a).TrimEnd(Path.DirectorySeparatorChar), Path.GetFullPath(b).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase); }
+        catch { return false; }
+    }
     internal static ExtraItem Add(string root, string game, string channel, string dir, out string error) {
         error = null;
         if (game != "ww" && game != "pgr") { error = "未知游戏类型。"; return null; }
@@ -136,19 +140,34 @@ static class ExtrasStore {
                 if (plan != null && plan.games != null) foreach (var kv in plan.games) {
                     if (kv.Value != null && !String.IsNullOrEmpty(kv.Value.dir) && Overlaps(full, kv.Value.dir)) { error = "该目录与默认共享游戏目录重叠，请选择另一个目录。"; return null; }
                 }
-                if (plan != null && plan.extras != null) foreach (var ex in plan.extras) {
-                    if (ex != null && !String.IsNullOrEmpty(ex.dir) && Overlaps(full, ex.dir)) { error = "该目录已经被另一个额外客户端使用。"; return null; }
-                }
             } catch { }
         }
-        foreach (var it in file.items) {
-            if (Overlaps(full, it.dir)) { error = "该目录已经被另一个额外客户端使用。"; return null; }
+        // 同一游戏、同一目录允许各添加一次官服与 B 服（组成共享目录的一对入口，像默认四个入口那样自动切服）；
+        // 同一目录同一渠道只能添加一次，且不同游戏的客户端不能共用目录。
+        var sameDir = file.items.Where(it => SameDir(it.dir, full)).ToList();
+        if (sameDir.Any(it => it.game != game)) { error = "该目录已被其他游戏的客户端使用，不同游戏不能共用同一目录。"; return null; }
+        if (sameDir.Any(it => it.channel == channel)) {
+            error = "该目录已经添加过同渠道的额外客户端（" + (channel == ChanFiles.Off ? "官服" : "B 服") + "）。同一目录可以再添加另一个渠道，组成官服 / B 服切换的一对入口。"; return null;
         }
-        int n = 2;
         foreach (var it in file.items) {
-            if (it.game != game || it.channel != channel) continue;
-            var m = System.Text.RegularExpressions.Regex.Match(it.identity ?? "", "(\\d+)$");
-            int v; if (m.Success && int.TryParse(m.Groups[1].Value, out v)) n = Math.Max(n, v + 1);
+            if (SameDir(it.dir, full)) continue;
+            if (Overlaps(full, it.dir)) { error = "该目录与另一个额外客户端目录相同或相互包含，请选择独立的游戏目录。"; return null; }
+        }
+        int n = 0;
+        if (sameDir.Count > 0) {
+            // 与同目录的另一渠道配成一对，沿用同一个编号（例如 官服·2 + B服·2）
+            foreach (var it in sameDir) {
+                var m = System.Text.RegularExpressions.Regex.Match(it.identity ?? "", "(\\d+)$");
+                int v; if (m.Success && int.TryParse(m.Groups[1].Value, out v)) n = Math.Max(n, v);
+            }
+        }
+        if (n < 2) {
+            n = 2;
+            foreach (var it in file.items) {
+                if (it.game != game) continue;
+                var m = System.Text.RegularExpressions.Regex.Match(it.identity ?? "", "(\\d+)$");
+                int v; if (m.Success && int.TryParse(m.Groups[1].Value, out v)) n = Math.Max(n, v + 1);
+            }
         }
         string identity, gid, title, chLabel;
         if (game == "ww") {
@@ -995,6 +1014,10 @@ static class ChannelSetup {
         try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
     }
 
+    static string NormDir(string dir) {
+        try { return Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar); } catch { return dir ?? ""; }
+    }
+
     // 助手应用配置后调用：建立组件仓库、预下载另一渠道组件、安装并启动守护
     internal static List<string> Apply(string root, Action<string, int> poster, CancellationToken ct) {
         var notes = new List<string>();
@@ -1080,27 +1103,39 @@ static class ChannelSetup {
                 notes.Add(pg.title + "：共享包体初始化未完成（" + ex.Message + "）；守护会在切换到对应入口时重试。");
             }
         }
-        // 额外添加的客户端：每个目录独立，只服务它添加时选定的渠道
-        foreach (var extra in plan.extras ?? new List<PlanExtra>()) {
-            if (extra == null || extra.uid <= 0 || String.IsNullOrEmpty(extra.dir) || String.IsNullOrEmpty(extra.channel)) continue;
-            string key = "x" + extra.uid;
+        // 额外添加的客户端：同一游戏、同一目录的官服与 B 服组成一对入口，共用一个组件仓库并自动切服
+        var extraItems = (plan.extras ?? new List<PlanExtra>()).Where(e => e != null && e.uid > 0 && !String.IsNullOrEmpty(e.dir) && !String.IsNullOrEmpty(e.channel) && !String.IsNullOrEmpty(e.game)).ToList();
+        foreach (var grp in extraItems.GroupBy(e => (e.game ?? "") + "|" + NormDir(e.dir), StringComparer.OrdinalIgnoreCase)) {
+            var entries = grp.ToList();
+            var byChannel = new Dictionary<string, PlanExtra>(StringComparer.OrdinalIgnoreCase);
+            foreach (var e in entries) if (!byChannel.ContainsKey(e.channel)) byChannel[e.channel] = e;
+            var first = entries[0];
+            string key = "x" + entries.Min(e => e.uid);
             expectedKeys.Add(key);
             PlanGame basePg;
-            if (plan.games == null || !plan.games.TryGetValue(extra.game ?? "", out basePg) || basePg == null) continue;
-            string exe = basePg.exe;
+            if (plan.games == null || !plan.games.TryGetValue(first.game ?? "", out basePg) || basePg == null) continue;
+            string exe = basePg.exe; string dir = first.dir;
             GameState g;
-            bool fresh = !cfg.games.TryGetValue(key, out g) || g == null || !String.Equals(g.dir, extra.dir, StringComparison.OrdinalIgnoreCase) || !String.Equals(g.exe, exe, StringComparison.OrdinalIgnoreCase);
+            bool fresh = !cfg.games.TryGetValue(key, out g) || g == null || !String.Equals(g.dir, dir, StringComparison.OrdinalIgnoreCase) || !String.Equals(g.exe, exe, StringComparison.OrdinalIgnoreCase);
             if (fresh) {
                 if (g != null && !String.IsNullOrEmpty(g.store)) ClearDir(g.store);
                 g = new GameState();
                 cfg.games[key] = g;
             }
-            g.title = extra.name; g.exe = exe; g.dir = extra.dir; g.store = StoreDirFor(root, key, extra.dir);
-            g.packFile = basePg.packFile; g.baseGame = extra.game;
+            string names = String.Join(" / ", entries.Select(e => e.name).Where(n => !String.IsNullOrEmpty(n)).Distinct());
+            g.title = first.name; g.exe = exe; g.dir = dir; g.store = StoreDirFor(root, key, dir);
+            g.packFile = basePg.packFile; g.baseGame = first.game;
             g.processNames = basePg.processNames ?? new List<string>();
-            string ch = extra.channel; string other = ch == ChanFiles.Off ? ChanFiles.Bili : ChanFiles.Off;
-            g.identities = new Dictionary<string, List<string>> { { ch, new List<string> { extra.identity } }, { other, new List<string>() } };
-            g.gameIds = new Dictionary<string, List<string>> { { ch, new List<string> { extra.gameId } }, { other, new List<string>() } };
+            g.identities = new Dictionary<string, List<string>> { { ChanFiles.Off, new List<string>() }, { ChanFiles.Bili, new List<string>() } };
+            g.gameIds = new Dictionary<string, List<string>> { { ChanFiles.Off, new List<string>() }, { ChanFiles.Bili, new List<string>() } };
+            foreach (var e in entries) {
+                g.identities[e.channel].Add(e.identity);
+                g.gameIds[e.channel].Add(e.gameId);
+            }
+            var groupChannels = new List<string>();
+            if (byChannel.ContainsKey(ChanFiles.Off)) groupChannels.Add(ChanFiles.Off);
+            if (byChannel.ContainsKey(ChanFiles.Bili)) groupChannels.Add(ChanFiles.Bili);
+            if (groupChannels.Count == 0) continue;
             g.configUrl = basePg.configUrl; g.backupUrl = basePg.backupUrl; g.legacyDirs = new List<string>();
             if (g.channels == null) g.channels = new Dictionary<string, ChannelVariant>();
             if (g.paths == null) g.paths = new List<string>();
@@ -1108,7 +1143,7 @@ static class ChannelSetup {
             string localVer = ChannelRuntime.InstalledVersion(g);
             if (localVer == null) {
                 g.applied = null; g.paths = new List<string>(); g.classifiedVersion = null;
-                notes.Add("额外客户端 " + extra.name + " 尚未安装；在启动器对应入口下载完成后会自动准备该渠道组件。");
+                notes.Add("额外客户端 " + names + " 尚未安装；在启动器对应入口下载完成后会自动准备对应渠道组件。");
                 continue;
             }
             anyInstalled = true;
@@ -1126,34 +1161,51 @@ static class ChannelSetup {
                     ChannelRuntime.Absorb(g, src);
                     g.applied = src;
                     runtime.Save();
-                    string rvSrc = null, rvFixed = null;
-                    if (g.remoteVersion != null) { g.remoteVersion.TryGetValue(src, out rvSrc); g.remoteVersion.TryGetValue(ch, out rvFixed); }
-                    string label = ch == ChanFiles.Bili ? "B 服" : "官服";
-                    if (src == ch) {
-                        if (rvFixed == localVer) {
-                            var v = g.channels[ch];
-                            if (!ChannelRuntime.StoreSizesMatch(g, ch, v.files, true)) {
-                                runtime.SyncChannel(g, ch, progress, ct);
-                                ChannelRuntime.Apply(g, ch);
-                            } else {
-                                v.version = localVer;
-                                if (!ChannelRuntime.AppliedMatches(g, ch)) ChannelRuntime.Apply(g, ch);
-                            }
-                            notes.Add("额外客户端已就绪：" + extra.name + "（" + label + "，独立画面设置目录）。");
+                    string primary = groupChannels.Contains(src) ? src : groupChannels[0];
+                    ChannelVariant pv;
+                    if (g.channels == null || !g.channels.TryGetValue(primary, out pv) || pv == null || pv.files == null) {
+                        runtime.RefreshClassification(g, localVer, progress, ct);
+                    }
+                    string rvPrimary = null;
+                    if (g.remoteVersion != null) g.remoteVersion.TryGetValue(primary, out rvPrimary);
+                    bool allReady = false;
+                    if (rvPrimary == localVer) {
+                        var v = g.channels[primary];
+                        if (!ChannelRuntime.StoreSizesMatch(g, primary, v.files, true)) {
+                            runtime.SyncChannel(g, primary, progress, ct);
+                            ChannelRuntime.Apply(g, primary);
                         } else {
-                            notes.Add(extra.name + "：检测到新版本，请先在启动器更新该客户端；登录组件会在更新后自动同步。");
+                            v.version = localVer;
+                            if (!ChannelRuntime.AppliedMatches(g, primary)) ChannelRuntime.Apply(g, primary);
                         }
-                    } else if (rvFixed == null || rvFixed == localVer) {
-                        runtime.SyncChannel(g, ch, progress, ct);
-                        ChannelRuntime.Apply(g, ch);
                         runtime.Save();
-                        notes.Add("额外客户端已就绪：" + extra.name + "（已自动配置为" + label + "，独立画面设置目录）。");
+                        allReady = true;
                     } else {
-                        notes.Add(extra.name + "：" + label + " 暂未更新到该客户端版本，待其更新后再使用。");
+                        notes.Add(names + "：检测到新版本，请先在启动器更新该客户端；登录组件会在更新后自动同步。");
+                    }
+                    foreach (var ch2 in groupChannels.Where(c => !String.Equals(c, primary, StringComparison.OrdinalIgnoreCase))) {
+                        string rv2 = null; if (g.remoteVersion != null) g.remoteVersion.TryGetValue(ch2, out rv2);
+                        string label2 = ch2 == ChanFiles.Bili ? "B 服" : "官服";
+                        if (rv2 == localVer && rvPrimary == localVer) {
+                            try {
+                                runtime.SyncChannel(g, ch2, progress, ct);
+                                runtime.Save();
+                            } catch (OperationCanceledException) { throw; } catch (Exception ex) {
+                                allReady = false;
+                                notes.Add(names + "：" + label2 + " 登录组件尚未准备好（" + ex.Message + "）；切换到该入口时会自动重试下载。");
+                            }
+                        } else {
+                            allReady = false;
+                            notes.Add(names + "：" + label2 + " 暂未更新到该客户端版本，待其更新后再切换该入口。");
+                        }
+                    }
+                    if (allReady) {
+                        string labels = String.Join(" / ", groupChannels.Select(c => c == ChanFiles.Bili ? "B 服" : "官服"));
+                        notes.Add("额外客户端已就绪：" + names + "（" + labels + (groupChannels.Count > 1 ? "，共用独立目录并自动切服" : "，独立画面设置目录") + "）。");
                     }
                 }
             } catch (OperationCanceledException) { throw; } catch (Exception ex) {
-                notes.Add(extra.name + "：额外客户端初始化未完成（" + ex.Message + "）；守护会在选中该入口时重试。");
+                notes.Add(names + "：额外客户端初始化未完成（" + ex.Message + "）；守护会在选中该入口时重试。");
             }
         }
         lock (cfg) {

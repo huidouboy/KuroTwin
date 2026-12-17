@@ -638,12 +638,18 @@ def process(p,paths,mode,manual=None):
             for area in [P/'kr_game_cache',P/'KuroBiliBackup',P/ACTIVE_VERSION]:
                 check(not overlaps(ed,area),'额外客户端目录与启动器内部文件冲突：'+str(ed))
             check(not overlaps(ed,ww['dir']) and not overlaps(ed,pgr['dir']),'额外客户端目录不能与默认共享目录相同或相互包含：'+str(ed))
-            for other in seen_dirs: check(not overlaps(ed,other),'两个额外客户端不能使用相同或相互包含的目录：'+str(ed))
+            for other, ogame, och in seen_dirs:
+                if other==ed:
+                    # 同一游戏、同一目录允许官服与 B 服各一个，组成共享目录的一对入口
+                    check(ogame==it['game'],'不同游戏的额外客户端不能共用同一目录：'+str(ed))
+                    check(och!=it['channel'],'同一目录已经添加过同渠道的额外客户端：'+str(ed))
+                else:
+                    check(not overlaps(ed,other),'两个额外客户端不能使用相同或相互包含的目录：'+str(ed))
             ident=it['identity']; gid=it['gameId']; rid=str(it['resId'])
             check(ident.lower() not in base_identities and ident.lower() not in seen_ident,'额外客户端标识冲突：'+ident)
             check(gid.lower() not in base_gameids and gid.lower() not in seen_gid,'额外客户端游戏 ID 冲突：'+gid)
             check(rid not in base_resids and rid not in seen_rid,'额外客户端资源编号冲突：'+rid)
-            seen_ident.add(ident.lower()); seen_gid.add(gid.lower()); seen_rid.add(rid); seen_dirs.append(ed)
+            seen_ident.add(ident.lower()); seen_gid.add(gid.lower()); seen_rid.add(rid); seen_dirs.append((ed,it['game'],it['channel']))
             info=installed_info(ed,it['game'])
             if ed.exists() and not info['installed']:
                 check(ed.is_dir() and not any(ed.iterdir()),'额外客户端目录已被其他文件占用，且不是完整客户端：'+str(ed))
