@@ -64,6 +64,44 @@ sealed class Tool {
     var dlg=new OpenFileDialog{Title="选择库洛游戏目录内的 launcher.exe",Filter="库洛启动器|launcher.exe",CheckFileExists=true};
     if(dlg.ShowDialog(w)==true)Scan(Path.GetDirectoryName(dlg.FileName),true);
  }
+ string PickPlatform(Inventory catalog){
+    // 检测到多个库洛启动器时自动选择已经配置过/系统关联的库洛启动器，不再弹页阻断进入管理页面
+    Func<string,string> matchRoot=cmd=>{
+        try{
+            if(String.IsNullOrEmpty(cmd))return null;
+            string exe=cmd.Trim();
+            if(exe.StartsWith("\"")){int end=exe.IndexOf('"',1);exe=end>1?exe.Substring(1,end-1):exe.Trim('"');}
+            else{int sp=exe.IndexOf(' ');if(sp>0)exe=exe.Substring(0,sp);}
+            string dir=Path.GetDirectoryName(exe);
+            if(String.IsNullOrEmpty(dir))return null;
+            return catalog.platforms.FirstOrDefault(p=>String.Equals(Path.GetFullPath(p).TrimEnd('\\'),Path.GetFullPath(dir).TrimEnd('\\'),StringComparison.OrdinalIgnoreCase));
+        }catch{return null;}
+    };
+    try{
+        using(var run=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")){
+            string hit=matchRoot(run==null?null:(run.GetValue("KuroTwinGuard") as string));
+            if(hit!=null)return hit;
+        }
+    }catch{}
+    try{
+        using(var cmd=Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(@"KuroLauncher.10003\shell\open\command")){
+            string hit=matchRoot(cmd==null?null:(cmd.GetValue(null) as string));
+            if(hit!=null)return hit;
+        }
+    }catch{}
+    string best=null;DateTime bestTime=DateTime.MinValue;
+    foreach(string p in catalog.platforms){
+        foreach(string rel in new[]{"KuroBiliBackup\\channels\\config.json","KuroBiliBackup"}){
+            try{
+                string path=Path.Combine(p,rel);
+                if(!File.Exists(path)&&!Directory.Exists(path))continue;
+                DateTime t=File.GetLastWriteTime(path);
+                if(t>bestTime){bestTime=t;best=p;}
+            }catch{}
+        }
+    }
+    return best??catalog.platforms[0];
+ }
  void ChooseGame(){
     var dlg=new OpenFileDialog{Title="选择已安装的鸣潮或战双游戏本体（Wuthering Waves.exe / PGR.exe）",Filter="游戏本体|Wuthering Waves.exe;PGR.exe",CheckFileExists=true};
     if(dlg.ShowDialog(w)==true){manual=Path.GetDirectoryName(dlg.FileName);mode="apply";Scan(root,true);}
@@ -140,10 +178,7 @@ sealed class Tool {
     }
     if(preferred!=null&&inv.platforms.Contains(preferred,StringComparer.OrdinalIgnoreCase))root=inv.platforms.First(s=>String.Equals(preferred,s,StringComparison.OrdinalIgnoreCase));
     else if(inv.platforms.Count==1)root=inv.platforms[0];
-    else{
-        Page("检测到多个库洛启动器","请选择需要配置的 launcher.exe。其他启动器目录将保持原样，其中的客户端可在之后的管理页面用「添加客户端」手动加入。",String.Join("\n",inv.platforms));
-        Btn("Primary","选择启动器",ChooseLauncher);return;
-    }
+    else root=PickPlatform(inv);
     if(mode=="manage")Manage();else Run();
    }catch(Exception ex){Fail(ex);}
  }
