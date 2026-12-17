@@ -1,0 +1,13 @@
+/build/
+/dist/
+*.exe
+*.dll
+*.zip
+*.pdb
+*.log
+*.user
+__pycache__/
+*.py[cod]
+.vs/
+.vscode/
+.env*

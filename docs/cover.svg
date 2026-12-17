@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-labelledby="name desc">
+<title id="name">KuroTwin · 库洛双栖</title>
+<desc id="desc">在同一个库洛启动器里选择鸣潮和战双帕弥什的官服或 B 服。</desc>
+<defs>
+ <linearGradient id="base" x2="1" y2=".3"><stop stop-color="#0b1421"/><stop offset="1" stop-color="#142a36"/></linearGradient>
+ <linearGradient id="mint"><stop stop-color="#b3fff1"/><stop offset="1" stop-color="#35cadd"/></linearGradient>
+ <radialGradient id="light"><stop stop-color="#25cdd2" stop-opacity=".18"/><stop offset="1" stop-color="#1c8491" stop-opacity="0"/></radialGradient>
+ <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#8fb5c9" opacity=".16"/></pattern>
+ <clipPath id="frame"><rect width="1200" height="320" rx="22"/></clipPath>
+</defs>
+<g clip-path="url(#frame)" font-family="Segoe UI,Microsoft YaHei,PingFang SC,sans-serif">
+ <rect width="1200" height="320" fill="url(#base)"/>
+ <ellipse cx="908" cy="165" rx="390" ry="280" fill="url(#light)"/>
+ <rect x="530" width="670" height="320" fill="url(#grid)"/>
+ <path d="M-55 326Q186 244 420 305T810 253T1260 243" fill="none" stroke="#294954" stroke-width="1.5"/>
+ <path d="M-55 342Q186 260 420 321T810 269T1260 259" fill="none" stroke="#407487" opacity=".38"/>
+ <g transform="translate(61 58)">
+  <g stroke-linecap="round" fill="none" stroke-width="6">
+   <path d="M4 22 18 8Q26 0 34 8L50 24" stroke="#f4f9fc"/>
+   <path d="M4 11 18 25Q26 33 34 25L50 9" stroke="#54e4d9"/>
+  </g>
+  <text x="68" y="25" font-size="21" font-weight="600" letter-spacing="4" fill="#abcfdb">库洛双栖</text>
+  <text x="-4" y="125" fill="#f7fbfc" font-size="94" font-family="Segoe UI,Arial,sans-serif" font-weight="700" letter-spacing="-4">Kuro<tspan fill="url(#mint)">Twin</tspan></text>
+  <text x="1" y="186" font-size="27" fill="#c5d9e3" letter-spacing="1">官服和 B 服，放在同一个启动器里。</text>
+ </g>
+ <g transform="translate(666 44)">
+  <rect width="472" height="232" rx="22" fill="#0c1824" stroke="#355464"/>
+  <g fill="#668496"><circle cx="27" cy="24" r="4"/><circle cx="42" cy="24" r="4"/><circle cx="57" cy="24" r="4"/></g>
+  <text x="445" y="30" font-size="15" fill="#98b8c6" text-anchor="end" letter-spacing="2">入口示意</text>
+  <path d="M0 47H472 M23 138H449" stroke="#203643"/>
+  <g fill="#eef6fa" font-size="24" font-weight="600">
+   <text x="78" y="101">鸣潮</text><text x="78" y="191">战双帕弥什</text>
+  </g>
+  <g transform="translate(27 73)" stroke="#6ce1ef" fill="none" stroke-width="3.2" stroke-linecap="round">
+   <path d="M0 19Q9 26 18 12T35 9M0 28Q10 35 21 22T35 19"/>
+  </g>
+  <path d="M46 161 51 177 65 182 51 187 46 202 41 187 26 182 41 177Z" fill="#ff8899"/>
+  <g fill="#223546"><rect x="235" y="70" width="94" height="45" rx="11"/><rect x="235" y="160" width="94" height="45" rx="11"/></g>
+  <g fill="#123c46" stroke="#286773"><rect x="344" y="70" width="99" height="45" rx="11"/><rect x="344" y="160" width="99" height="45" rx="11"/></g>
+  <g font-size="21" text-anchor="middle" fill="#d1dfec"><text x="282" y="100">官服</text><text x="282" y="190">官服</text><text x="394" y="100" fill="#72eee2">B 服</text><text x="394" y="190" fill="#72eee2">B 服</text></g>
+ </g>
+</g>
+</svg>

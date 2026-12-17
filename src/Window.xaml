@@ -1,0 +1,60 @@
+﻿<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="双服助手" Width="666" SizeToContent="Height" WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize" Background="#111821" Foreground="#F2F6FA" FontFamily="Microsoft YaHei UI" FontSize="14" UseLayoutRounding="True" SnapsToDevicePixels="True">
+<Window.Resources>
+ <Style TargetType="Button">
+  <Setter Property="Foreground" Value="#E6F0F5"/><Setter Property="Background" Value="#253342"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="17,10"/><Setter Property="Cursor" Value="Hand"/><Setter Property="MinHeight" Value="38"/>
+  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+   <Border x:Name="b" CornerRadius="8" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/></Border>
+   <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value=".80"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value=".62"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value=".42"/></Trigger></ControlTemplate.Triggers>
+  </ControlTemplate></Setter.Value></Setter>
+ </Style>
+ <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+ <Style x:Key="link" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Foreground" Value="#9BB4C8"/><Setter Property="Background" Value="Transparent"/><Setter Property="Padding" Value="0,4"/><Setter Property="FontSize" Value="13"/><Setter Property="MinHeight" Value="26"/></Style>
+</Window.Resources>
+<StackPanel Background="#111821">
+ <Grid Height="76">
+  <Grid.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Offset="0" Color="#1C2D39"/><GradientStop Offset="1" Color="#13202B"/></LinearGradientBrush></Grid.Background>
+  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="32,0">
+   <Image Name="Logo" Width="36" Height="36" RenderOptions.BitmapScalingMode="HighQuality"/>
+   <TextBlock Text="双服助手" FontSize="20" VerticalAlignment="Center" FontWeight="Bold" Margin="12,0"/><Border Background="#2B404C" CornerRadius="4" VerticalAlignment="Center" Padding="7,3"><TextBlock FontSize="11" Foreground="#ABD0DD" Text="非官方"/></Border>
+  </StackPanel>
+  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,31,0">
+    <TextBlock Text="鸣潮官服" Foreground="#AFC1D2"/><TextBlock Text="  /  " Foreground="#536C7C"/><TextBlock Text="战双官服" Foreground="#AFC1D2"/><TextBlock Text="  /  " Foreground="#536C7C"/><TextBlock Text="战双 B 服" Foreground="#63DEDB"/><TextBlock Text="  /  " Foreground="#536C7C"/><TextBlock Text="鸣潮 B 服" Foreground="#63DEDB"/>
+  </StackPanel>
+ </Grid>
+ <StackPanel Margin="32,28,32,24">
+  <TextBlock Name="TitleText" Text="正在查找库洛游戏" FontWeight="Bold" FontSize="24" />
+  <TextBlock Name="Info" Text="找到后将核对双服配置，保留两个渠道的游戏文件。" Foreground="#B2C2D0" LineHeight="23" Margin="0,10,0,0"/>
+  <StackPanel Name="InstallBox" Visibility="Collapsed" Margin="0,23,0,0">
+   <TextBlock Text="安装位置" Foreground="#D7E4EB" FontSize="13"/>
+   <WrapPanel Name="DiskList" Margin="0,9,0,8"/>
+   <Border CornerRadius="7" Background="#0B121A" Padding="12,9">
+    <DockPanel>
+     <Button Name="Copy" Content="复制" DockPanel.Dock="Right" Style="{StaticResource link}" Foreground="#63DEDB" Margin="12,0,0,0"/>
+     <TextBox Name="Where" IsReadOnly="True" Text="请选择磁盘或自定义目录" Background="Transparent" BorderThickness="0" Foreground="#DAE7ED" TextWrapping="Wrap" VerticalAlignment="Center" />
+    </DockPanel>
+   </Border>
+   <TextBlock FontSize="12" LineHeight="19" Foreground="#9EB0BF" Margin="0,10,0,0" Text="将打开库洛官方安装界面。请核对最终目录，若与此处不同，可复制上方路径并在官方界面中修改。"/>
+  </StackPanel>
+  <Border Name="DetailBox" Background="#192531" Padding="15,13" CornerRadius="8" Margin="0,20,0,0" Visibility="Collapsed">
+    <TextBlock Name="Detail" Foreground="#C3D6E1" FontFamily="Microsoft YaHei UI" FontSize="13" LineHeight="21" MaxHeight="220" TextTrimming="CharacterEllipsis"/>
+  </Border>
+  <StackPanel Name="Meter" Margin="0,25,0,5">
+   <ProgressBar Name="Progress" Height="5" Foreground="#5CE4DE" Background="#2A3744" BorderThickness="0" IsIndeterminate="True" />
+   <TextBlock Name="Status" Foreground="#90ADBF" FontSize="13" Margin="0,12,0,0" Text="检查本机安装记录…"/>
+  </StackPanel>
+  <WrapPanel Name="Actions" HorizontalAlignment="Right" Margin="0,26,0,0">
+   <Button Name="Extra" Visibility="Collapsed" Margin="0,0,10,0"/>
+   <Button Name="Other" Visibility="Collapsed" Margin="0,0,10,0"/>
+   <Button Name="Primary" Background="#5CE4DE" Foreground="#06252A" FontWeight="Bold" MinWidth="135" Visibility="Collapsed"/>
+  </WrapPanel>
+ </StackPanel>
+ <Border BorderBrush="#24323F" BorderThickness="0,1,0,0" Padding="32,13">
+  <DockPanel>
+    <Button Name="Site" DockPanel.Dock="Right" Content="前往鸣潮官网  ↗" Style="{StaticResource link}"/>
+    <TextBlock Name="Foot" VerticalAlignment="Center" FontSize="12" Foreground="#8FA3B3" Text="按住 Shift 启动可管理或还原配置"/>
+  </DockPanel>
+ </Border>
+</StackPanel>
+</Window>
+
