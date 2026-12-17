@@ -22,6 +22,9 @@ sealed class Tool {
  bool locked,installing,done;
  CancellationTokenSource cancel;
  readonly Dictionary<Button,Action> handlers=new Dictionary<Button,Action>();
+ ExtrasFile pendingExtras;
+ readonly List<ExtraItem> pendingAdded=new List<ExtraItem>();
+ readonly HashSet<int> removeSelected=new HashSet<int>();
  T Get<T>(string name) where T:class {return (T)w.FindName(name);}
  void Visible(string name,bool yes){Get<UIElement>(name).Visibility=yes?Visibility.Visible:Visibility.Collapsed;}
  void Text(string name,string text){Get<TextBlock>(name).Text=text??"";}
@@ -106,7 +109,9 @@ sealed class Tool {
     var dlg=new OpenFileDialog{Title="选择已安装的鸣潮或战双游戏本体（Wuthering Waves.exe / PGR.exe）",Filter="游戏本体|Wuthering Waves.exe;PGR.exe",CheckFileExists=true};
     if(dlg.ShowDialog(w)==true){manual=Path.GetDirectoryName(dlg.FileName);mode="apply";Scan(root,true);}
  }
+ void ResetPendingAdds(){pendingExtras=null;pendingAdded.Clear();}
  void Manage() {
+    ResetPendingAdds();removeSelected.Clear();
     var extras=ExtrasStore.Load(root);
     string detail=root+"\n版本  "+inv.roots[root]+(manual==null?"":"\n定位  "+manual);
     if(extras.items.Count>0){
@@ -123,41 +128,96 @@ sealed class Tool {
     });
  }
  void AddChoosePage(){
-    var extras=ExtrasStore.Load(root);
-    Page("添加其他客户端","选择要添加的游戏与渠道，然后选择该客户端的游戏目录（已有客户端选包含 Wuthering Waves.exe / PGR.exe 的目录，新下载可选空文件夹）。同一个游戏目录可以分别添加一次官服和 B 服，组成像默认入口那样共用目录并自动切服的一对入口；每个额外目录拥有自己的画面设置文件。",root+(extras.items.Count>0?"\n已添加 "+extras.items.Count+" 个额外客户端":""));
-    Btn("Primary","鸣潮 · 官服",()=>ChooseExtraDir("ww",ChanFiles.Off));
-    Btn("Other","鸣潮 · B服",()=>ChooseExtraDir("ww",ChanFiles.Bili));
-    Btn("Extra","战双 · 官服",()=>ChooseExtraDir("pgr",ChanFiles.Off));
-    Btn("More","战双 · B服",()=>ChooseExtraDir("pgr",ChanFiles.Bili));
-    Btn("Aux","返回",Manage);
+    if(pendingExtras==null)pendingExtras=ExtrasStore.Load(root);
+    int saved=Math.Max(0,pendingExtras.items.Count-pendingAdded.Count);
+    string detail=root+(saved>0?"\n已保存的额外客户端："+saved+" 个":"");
+    if(pendingAdded.Count>0){
+        detail+="\n本次待添加（点击「应用本次添加」后生效）：";
+        foreach(var it in pendingAdded)detail+="\n  + "+it.name+"（"+(it.channel==ChanFiles.Off?"官服":"B服")+"）  "+it.dir;
+    }else detail+="\n本次待添加：暂无（可连续选择多个入口，最后一次性应用）";
+    Page("添加其他客户端","可连续添加一个或多个客户端入口，全部选好后再点「应用本次添加」一次性生效。同一个游戏目录可以分别添加一次官服和 B 服，组成像默认入口那样共用目录并自动切服的一对入口；每个额外目录拥有自己的画面设置文件。",detail);
+    string[,] combos={{"ww",ChanFiles.Off,"＋ 鸣潮 · 官服"},{"ww",ChanFiles.Bili,"＋ 鸣潮 · B服"},{"pgr",ChanFiles.Off,"＋ 战双 · 官服"},{"pgr",ChanFiles.Bili,"＋ 战双 · B服"}};
+    var panel=Get<WrapPanel>("Choices");
+    for(int i=0;i<combos.GetLength(0);i++){
+        string g=combos[i,0],ch=combos[i,1];
+        var b=new Button{Content=combos[i,2],Margin=new Thickness(0,0,10,8),Padding=new Thickness(15,10,15,10),FontSize=14};
+        b.Click+=(s,e)=>ChooseExtraDir(g,ch);
+        panel.Children.Add(b);
+    }
+    Visible("Choices",true);
+    Btn("Primary","应用本次添加"+(pendingAdded.Count>0?"（"+pendingAdded.Count+"）":""),()=>{
+        if(pendingExtras==null||pendingAdded.Count==0)return;
+        ExtrasStore.Save(root,pendingExtras);
+        ResetPendingAdds();
+        mode="apply";Run();
+    });
+    if(pendingAdded.Count==0)Get<Button>("Primary").IsEnabled=false;
+    if(pendingAdded.Count>0)Btn("Other","撤销上一步",()=>{
+        var last=pendingAdded[pendingAdded.Count-1];pendingAdded.RemoveAt(pendingAdded.Count-1);
+        if(pendingExtras!=null){
+            pendingExtras.items.RemoveAll(x=>x.uid==last.uid);
+            int mx=0;foreach(var x in pendingExtras.items)mx=Math.Max(mx,x.uid);
+            pendingExtras.nextUid=Math.Max(1,Math.Min(pendingExtras.nextUid,mx+1));
+        }
+        AddChoosePage();
+    });
+    Btn("Aux",pendingAdded.Count>0?"取消并返回":"返回",()=>{
+        if(pendingAdded.Count>0&&MessageBox.Show(w,"放弃本次待添加的 "+pendingAdded.Count+" 个客户端？","添加客户端",MessageBoxButton.OKCancel,MessageBoxImage.Question)!=MessageBoxResult.OK)return;
+        ResetPendingAdds();Manage();
+    });
  }
  void ChooseExtraDir(string game,string channel){
     if(!File.Exists(ChannelSetup.PlanPath(root))){MessageBox.Show(w,"请先点击「配置并打开」完成基础配置，再添加其他客户端。","添加客户端",MessageBoxButton.OK,MessageBoxImage.Information);return;}
+    if(pendingExtras==null)pendingExtras=ExtrasStore.Load(root);
     string title=(game=="ww"?"鸣潮":"战双帕弥什")+"（"+(channel==ChanFiles.Off?"官服":"B服")+"）";
     string exe=game=="ww"?"Wuthering Waves.exe":"PGR.exe";
     using(var f=new Forms.FolderBrowserDialog{Description="选择"+title+"的游戏目录：已有客户端请选择包含 "+exe+" 的目录；也可以选择空文件夹用于以后在启动器里下载。",ShowNewFolderButton=true}){
         if(f.ShowDialog()!=Forms.DialogResult.OK)return;
-        string error;var item=ExtrasStore.Add(root,game,channel,f.SelectedPath,out error);
+        string error;var item=ExtrasStore.AddTo(pendingExtras,root,game,channel,f.SelectedPath,out error);
         if(item==null){MessageBox.Show(w,error??"添加失败。","添加客户端",MessageBoxButton.OK,MessageBoxImage.Warning);return;}
-        mode="apply";Run();
+        pendingAdded.Add(item);
     }
+    AddChoosePage();
  }
  void RemoveListPage(){
     var extras=ExtrasStore.Load(root);
-    Page("移除已添加的客户端","选择要移除的额外客户端入口。只会移除启动器里的入口和后台组件，不会删除对应的游戏目录和画面设置文件。",root);
-    var panel=Get<WrapPanel>("Choices");panel.Children.Clear();
+    removeSelected.RemoveWhere(uid=>!extras.items.Any(x=>x.uid==uid));
+    RenderRemovePage(extras);
+ }
+ void RenderRemovePage(ExtrasFile extras){
+    if(extras.items.Count==0){
+        Page("移除已添加的客户端","当前没有额外添加的客户端。",root);
+        Btn("Primary","返回",()=>{removeSelected.Clear();Manage();});
+        return;
+    }
+    string detail=root+"\n点击下方条目可多选（也可全选），再点「移除选中」一次性移除；不会删除游戏目录和画面设置。";
+    if(removeSelected.Count>0){
+        detail+="\n已选 "+removeSelected.Count+" 个：";
+        foreach(var it in extras.items)if(removeSelected.Contains(it.uid))detail+="\n  "+it.name+"  "+it.dir;
+    }
+    Page("移除已添加的客户端","选择要移除的额外客户端入口（可多选）。只会移除启动器里的入口和切换组件，不会删除对应的游戏目录和画面设置文件。",detail);
+    var panel=Get<WrapPanel>("Choices");
     foreach(var it in extras.items){
-        var item=it;string label=item.name+"  ·  "+item.dir;
-        var b=new Button{Content=label,Margin=new Thickness(0,0,0,8),Padding=new Thickness(13,9,13,9),FontSize=13,HorizontalAlignment=HorizontalAlignment.Left,HorizontalContentAlignment=HorizontalAlignment.Left};
-        b.Click+=(s,e)=>{
-            if(MessageBox.Show(w,"移除额外客户端入口“"+item.name+"”？\n不会删除游戏目录："+item.dir,"移除客户端",MessageBoxButton.OKCancel,MessageBoxImage.Question)==MessageBoxResult.OK){
-                ExtrasStore.Remove(root,item.uid);ClearChoices();mode="apply";Run();
-            }
-        };
+        var item=it;bool sel=removeSelected.Contains(item.uid);
+        var b=new Button{Content=(sel?"✓ ":"　")+item.name+"  ·  "+item.dir,Margin=new Thickness(0,0,0,8),Padding=new Thickness(13,9,13,9),FontSize=13,HorizontalAlignment=HorizontalAlignment.Left,HorizontalContentAlignment=HorizontalAlignment.Left};
+        if(sel){try{b.Background=(Brush)new BrushConverter().ConvertFromString("#125E64");b.Foreground=(Brush)new BrushConverter().ConvertFromString("#F2F6FA");}catch{}}
+        b.Click+=(s,e)=>{if(removeSelected.Contains(item.uid))removeSelected.Remove(item.uid);else removeSelected.Add(item.uid);RenderRemovePage(extras);};
         panel.Children.Add(b);
     }
-    Visible("Choices",extras.items.Count>0);
-    Btn("Primary","返回",Manage);
+    Visible("Choices",true);
+    Btn("Primary","移除选中"+(removeSelected.Count>0?"（"+removeSelected.Count+"）":""),()=>{
+        if(removeSelected.Count==0)return;
+        int count=removeSelected.Count;
+        if(MessageBox.Show(w,"移除选中的 "+count+" 个额外客户端入口？\n不会删除对应的游戏目录和画面设置文件。","移除客户端",MessageBoxButton.OKCancel,MessageBoxImage.Question)!=MessageBoxResult.OK)return;
+        extras.items.RemoveAll(x=>removeSelected.Contains(x.uid));
+        ExtrasStore.Save(root,extras);
+        removeSelected.Clear();
+        mode="apply";Run();
+    });
+    if(removeSelected.Count==0)Get<Button>("Primary").IsEnabled=false;
+    bool all=removeSelected.Count==extras.items.Count;
+    Btn("Other",all?"取消全选":"全选",()=>{if(all)removeSelected.Clear();else foreach(var x in extras.items)removeSelected.Add(x.uid);RenderRemovePage(extras);});
+    Btn("Aux","返回",()=>{removeSelected.Clear();Manage();});
  }
  async void Scan(string preferred=null,bool exact=false,bool afterInstall=false) {
    try{

@@ -109,6 +109,13 @@ static class ExtrasStore {
         catch { return false; }
     }
     internal static ExtraItem Add(string root, string game, string channel, string dir, out string error) {
+        var file = Load(root);
+        var item = AddTo(file, root, game, channel, dir, out error);
+        if (item != null) Save(root, file);
+        return item;
+    }
+    // 只把新条目加入内存中的列表（用于“待添加”队列，点应用时再统一保存）
+    internal static ExtraItem AddTo(ExtrasFile file, string root, string game, string channel, string dir, out string error) {
         error = null;
         if (game != "ww" && game != "pgr") { error = "未知游戏类型。"; return null; }
         if (channel != ChanFiles.Off && channel != ChanFiles.Bili) { error = "未知渠道类型。"; return null; }
@@ -132,7 +139,6 @@ static class ExtrasStore {
                 if (nonEmpty) { error = "所选文件夹已有其他文件。请选择完整的游戏客户端目录（含 " + exe + " 和 launcherDownloadConfig.json），或选择一个空文件夹用于以后下载。"; return null; }
             }
         }
-        var file = Load(root);
         var planFile = Path.Combine(rootFull, "KuroBiliBackup", "channels", "plan.json");
         if (File.Exists(planFile)) {
             try {
@@ -188,7 +194,6 @@ static class ExtrasStore {
         };
         file.items.Add(item);
         file.nextUid = uid + 1;
-        Save(root, file);
         return item;
     }
     internal static bool Remove(string root, int uid) {
