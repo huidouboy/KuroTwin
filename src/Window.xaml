@@ -24,7 +24,7 @@
  </Grid>
  <StackPanel Margin="32,28,32,24">
   <TextBlock Name="TitleText" Text="正在查找库洛游戏" FontWeight="Bold" FontSize="24" />
-  <TextBlock Name="Info" Text="找到后将核对双服配置，保留两个渠道的游戏文件。" Foreground="#B2C2D0" LineHeight="23" Margin="0,10,0,0"/>
+  <TextBlock Name="Info" Text="找到后将核对双服配置，四个入口共用一份游戏文件。" Foreground="#B2C2D0" LineHeight="23" Margin="0,10,0,0"/>
   <StackPanel Name="InstallBox" Visibility="Collapsed" Margin="0,23,0,0">
    <TextBlock Text="安装位置" Foreground="#D7E4EB" FontSize="13"/>
    <WrapPanel Name="DiskList" Margin="0,9,0,8"/>
@@ -37,7 +37,7 @@
    <TextBlock FontSize="12" LineHeight="19" Foreground="#9EB0BF" Margin="0,10,0,0" Text="将打开库洛官方安装界面。请核对最终目录，若与此处不同，可复制上方路径并在官方界面中修改。"/>
   </StackPanel>
   <Border Name="DetailBox" Background="#192531" Padding="15,13" CornerRadius="8" Margin="0,20,0,0" Visibility="Collapsed">
-    <TextBlock Name="Detail" Foreground="#C3D6E1" FontFamily="Microsoft YaHei UI" FontSize="13" LineHeight="21" MaxHeight="220" TextTrimming="CharacterEllipsis"/>
+    <TextBlock Name="Detail" Foreground="#C3D6E1" FontFamily="Microsoft YaHei UI" FontSize="13" LineHeight="21" MaxHeight="300" TextTrimming="CharacterEllipsis"/>
   </Border>
   <StackPanel Name="Meter" Margin="0,25,0,5">
    <ProgressBar Name="Progress" Height="5" Foreground="#5CE4DE" Background="#2A3744" BorderThickness="0" IsIndeterminate="True" />

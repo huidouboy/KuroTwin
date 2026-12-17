@@ -1,4 +1,4 @@
-"""库洛游戏双渠道。只改本地启动器的游戏列表、界面素材及侧栏状态。"""
+"""库洛游戏双渠道（共享包体版）。只改本地启动器的游戏列表、界面素材及侧栏状态。"""
 import base64, copy, hashlib, io, json, os, re, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -36,6 +36,15 @@ def readjson(path):
 
 def contents(path):
     return path.read_bytes() if path.exists() else None
+
+def write_atomic(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        tmp=Path(f.name); f.write(data)
+    try:
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 def check_path(path, old):
     check(not path.is_symlink() and contents(path)==old, '文件变化，请重试：'+str(path))
@@ -125,77 +134,126 @@ def confirmed(folder):
 def is_bili(folder):
     return (folder/'PGR.exe').is_file() and confirmed(folder)=='10011'
 
-def candidates_for_bili(paths):
-    for root in paths:
-        yield root
-        yield root/DEFAULT_B
-        yield root/DEFAULT_CN
-        raw=contents(root/DATA)
-        if raw:
-            try:
-                model,entries=cache(raw)
-                for val in [model]+matches(entries,'10011'):
-                    path=absolute(val.get('installDirPath'))
-                    if path: yield path
-            except (KeyError,ValueError,TypeError):pass
-
-def endpoints(raw,paths,manual):
-    model,entries=cache(raw)
-    catalog={}
-    for rid,default in [('10012',DEFAULT_CN),('10011',DEFAULT_B)]:
-        records=matches(entries,rid)
-        check(len(records)<=1,'发现重复的战双资源登记：'+rid)
-        d=absolute(records[0].get('installDirPath')) if records else None
-        check(not records or d is not None,'无效的战双安装目录 '+rid)
-        directory=d or P/default
-        channel=confirmed(directory)
-        check(channel in [None,rid], '战双目录实际渠道与登记不符：'+str(directory))
-        check(not (directory/'PGR.exe').exists() or channel==rid, '无法验证战双所属渠道：'+str(directory))
-        if not records and directory.is_dir() and not channel:
-            check(not any(directory.iterdir()),'默认游戏目录已被其他文件占用：'+str(directory))
-        catalog[rid]=directory
-    old=catalog['10011']
-    if manual:
-        target=manual.resolve()
-        check(is_bili(target),'请选择包含 PGR.exe 和 10011 资源记录的 B 服游戏文件夹。')
-    elif is_bili(old):
-        target=old
-    else:
-        dirs=set(d.resolve() for d in candidates_for_bili(paths) if is_bili(d))
-        check(len(dirs)<=1,'找到多个 B 服，请指定需要管理的 PGR.exe。')
-        target=next(iter(dirs),old)
-    cn=catalog['10012'].resolve()
-    target=target.resolve()
-    for f in [cn,target]:
-        check(len(f.parts)>1 and f!=P and f not in P.parents,'客户端不能位于盘符根目录、启动器根目录或它的上级目录。')
-        for area in [P/'kr_game_cache',P/'KuroBiliBackup',P/ACTIVE_VERSION]:
-            check(not overlaps(f,area),'游戏路径与启动器内部文件冲突。')
-    check(not overlaps(cn,target),'两个战双客户端的目录不能相同或相互包含。')
-    for entry in entries:
-        if str(entry.get('resId')) in ['10011','10012']:continue
-        loc=absolute(entry.get('installDirPath'))
-        if loc:check(not overlaps(loc,target) and not overlaps(loc,cn),'战双目录与其他游戏重叠。')
-    check(not overlaps(P/'Wuthering Waves Game',target),'B 服与鸣潮目录重叠。')
-    print('战双官服：',cn,'（已识别）' if (cn/'PGR.exe').exists() else '（未检测到完整客户端）')
-    print('战双 B 服：',target,'（已识别）' if is_bili(target) else '（未安装或下载未完成）')
-    # 未安装时不伪造资源记录。只在核对了现有客户端标识后补登记。
-    b=matches(entries,'10011')
-    if is_bili(target) and (not b or old.resolve()!=target):
-        if b:
-            check(not old.exists() or (old.is_dir() and not any(old.iterdir())),'已有下载进度，请先在库洛启动器处理。')
-            check(old.drive==target.drive or Path(old.anchor).is_dir(),'原安装盘不在线，停止改绑。')
-            b[0]['installDirPath']=str(target)
-        else:
-            entries.append(dict(resId='10011',bundleName='default',installDirPath=str(target)))
-        model['resources']=json.dumps(entries,ensure_ascii=False,separators=(',',':')) if isinstance(model.get('resources',''),str) else entries
-        return encode(model)
-    return raw
+def is_wave(folder):
+    return (folder/WEXE).is_file() and confirmed(folder)=='10004'
 
 def overlaps(a,b):
     a,b=a.resolve(),b.resolve()
     return a==b or a in b.parents or b in a.parents
 
-def source_for(base,paths,ico):
+def vkey(v):
+    return tuple(int(x) for x in v.split('.')) if isinstance(v,str) and re.fullmatch(r'\d+(\.\d+)+',v) else ()
+
+def installed_info(folder, game):
+    info={'installed':False,'version':None,'bundles':[]}
+    exe = WEXE if game=='ww' else 'PGR.exe'
+    if folder is None or not (folder/exe).is_file(): return info
+    cfg=folder/'launcherDownloadConfig.json'
+    if not cfg.is_file(): return info
+    try: obj=readjson(cfg)
+    except Exception: return info
+    if not isinstance(obj,dict): return info
+    if str(obj.get('state') or ''): return info
+    bundles=obj.get('bundles') if isinstance(obj.get('bundles'),dict) else {}
+    vers=[]; names=[]
+    for k,v in bundles.items():
+        if isinstance(v,dict):
+            ver=str(v.get('version') or ''); st=str(v.get('state') or '')
+            if ver and not st:
+                vers.append(ver); names.append(k)
+    top_ver=str(obj.get('version') or '')
+    if top_ver and not vers: vers=[top_ver]
+    pack_name='common.json' if game=='ww' else 'default.json'
+    pack_ver=None
+    pf=folder/'launcherDownloadConfig'/pack_name
+    if pf.is_file():
+        try: pack_ver=str(readjson(pf).get('version') or '') or None
+        except Exception: pack_ver=None
+    if not vers and not pack_ver: return info
+    version=pack_ver if pack_ver in vers or not vers else max(vers,key=vkey)
+    if not version: version=max(vers,key=vkey)
+    info.update(installed=True,version=version,bundles=names)
+    return info
+
+def dirs_from_cache(raw):
+    out={}
+    if not raw: return out
+    try: model,entries=cache(raw)
+    except Exception: return out
+    for val,is_model in [(model,True)]+[(e,False) for e in entries]:
+        d=absolute(val.get('installDirPath'))
+        if not d: continue
+        rid='*' if is_model else str(val.get('resId',''))
+        if d not in out.setdefault(rid,[]): out[rid].append(d)
+    return out
+
+def valid_game_dir(d):
+    if d is None: return None
+    try: d=d.resolve()
+    except OSError: return None
+    if len(d.parts)<=1 or d==P or d in P.parents: return None
+    for area in [P/'kr_game_cache', P/'KuroBiliBackup', P/ACTIVE_VERSION]:
+        if overlaps(d,area): return None
+    return d
+
+def resolve_game_dir(game, raw, manual):
+    dirs=dirs_from_cache(raw)
+    if game=='ww':
+        defaults=[P/WOFFICIAL, P/WDIR]
+        rids=['10003','10004','*']
+        exe=WEXE
+    else:
+        defaults=[P/DEFAULT_CN, P/DEFAULT_B]
+        rids=['10012','10011','*']
+        exe='PGR.exe'
+    cands=[]; seen=set()
+    def add(d):
+        d=valid_game_dir(d)
+        if d is None or d in seen: return
+        seen.add(d); cands.append(d)
+    for d in defaults: add(d)
+    for rid in rids:
+        for d in dirs.get(rid,[]): add(d)
+    manual_dir=None
+    if manual is not None:
+        md=Path(manual)
+        if (md/exe).is_file():
+            manual_dir=valid_game_dir(md)
+            check(manual_dir is not None,'游戏目录位置不受支持：'+str(md))
+            check((manual_dir/'launcherDownloadConfig.json').is_file(),'所选目录不是完整的游戏客户端：'+str(manual_dir))
+            add(manual_dir)
+    infos={d:installed_info(d,game) for d in cands}
+    complete=[d for d in cands if infos[d]['installed']]
+    if manual_dir is not None:
+        chosen=manual_dir
+    elif complete:
+        official_default=valid_game_dir(defaults[0])
+        def rank(d):
+            return (vkey(infos[d]['version']), 1 if d==official_default else 0)
+        chosen=max(complete,key=rank)
+    else:
+        chosen=valid_game_dir(defaults[0]) or defaults[0]
+    legacy=[d for d in cands if d!=chosen and d.exists()]
+    info=infos.get(chosen) or installed_info(chosen,game)
+    return {'dir':chosen,'legacy':legacy,'installed':info['installed'],'version':info['version'],'bundles':info['bundles'],'manual':manual_dir==chosen}
+
+def update_cache(raw, ww_dir, pgr_dir):
+    if raw is None and ww_dir==valid_game_dir(P/WOFFICIAL) and pgr_dir==valid_game_dir(P/DEFAULT_CN):
+        return None
+    model,entries=cache(raw) if raw else ({},[])
+    keep=[e for e in entries if str(e.get('resId')) not in ('10003','10004','10011','10012')]
+    added=[]
+    for lvl in ('HD','UHD','SD'):
+        added.append({'resId':'10003','bundleName':lvl,'installDirPath':str(ww_dir)})
+    added.append({'resId':'10012','bundleName':'default','installDirPath':str(pgr_dir)})
+    added.append({'resId':'10011','bundleName':'default','installDirPath':str(pgr_dir)})
+    for lvl in ('HD','UHD','SD'):
+        added.append({'resId':'10004','bundleName':lvl,'installDirPath':str(ww_dir)})
+    new_entries=keep+added
+    model['resources']=json.dumps(new_entries,ensure_ascii=False,separators=(',',':')) if isinstance(model.get('resources',''),str) else new_entries
+    return encode(model)
+
+def source_for(base,paths,ico,pgr_shared):
     # 渠道参数来自本机 B 服启动器 3.2.0.0 的出厂游戏条目，只包含公共产品配置。
     a=one(base,'Haru','G148')
     raw=base64.b64decode(CHANNEL_DATA,validate=True)
@@ -222,9 +280,9 @@ def source_for(base,paths,ico):
         print('使用内置 B 服渠道信息，无需安装单独的 B 服启动器。')
     b=copy.deepcopy(a)
     b.update(fields,gameIcon='GameIcons/haru_bilibili.ico')
-    return build_game(base,{'appId':'10011','appKey':fields['appKey'],'games':[b]}),newicon or ico
+    return build_game(base,{'appId':'10011','appKey':fields['appKey'],'games':[b]},pgr_shared),newicon or ico
 
-def build_game(base,bili):
+def build_game(base,bili,shared_name):
     check(str(base['appId'])=='10003' and base['launcherIdentity']=='Platform' and str(bili['appId'])=='10011','渠道不匹配')
     check(one(base,'Aki','G152')['serverCode']=='official','鸣潮渠道不匹配')
     a=one(base,'Haru','G148')
@@ -243,7 +301,7 @@ def build_game(base,bili):
                   u.path=='/launcher/game/10011_'+b['appKey']+'/G148/bilibili/'+('icon.json' if 'icon' in k.lower() else 'index.json'),'渠道资源地址已变化：'+k)
     b.update(gameId=GID,gameIdentity=IDENT,gameStatus='online')
     check(a['gameDirName']==DEFAULT_CN and not b.get('bundles'),'战双安装布局变化，需要重新核对')
-    b['gameDirName']=DEFAULT_B
+    b['gameDirName']=shared_name
     b['gameProfilePath']=''
     b['gameName']['zh-Hans']='战双帕弥什（B服）'
     return b
@@ -255,14 +313,17 @@ WDIR='Wuthering Waves bilibili Game'
 WOFFICIAL='Wuthering Waves Game'
 WEXE='Wuthering Waves.exe'
 LEVELS=('UHD','HD','SD')
-def wave_entry(base,paths):
-    a=one(base,'Aki','G152')
-    check(a['resId']=='10003' and a['serverCode']=='official' and a['gameExeName']==WEXE and a['gameDirName']==WOFFICIAL,'鸣潮官服布局变化')
-    check(not any(x['gameIdentity'].lower()==WAVE.lower() or x['gameId'].lower()==WID.lower() or x.get('resId')=='10004' for x in base['games']+base.get('reservationGames',[])),'启动器已含鸣潮 B 服或存在同名条目')
+def wave_channel():
     bundlefile=Path(__file__).with_name('waves.json')
     channel=bundlefile.read_bytes()
     check(sha(channel)=='d5373225dc7319243059a5d9be86995303018a5229c0361532f45692934c64e5','鸣潮渠道配置校验失败')
-    b=json.loads(channel)
+    return json.loads(channel)
+
+def wave_entry(base,paths,shared_name):
+    a=one(base,'Aki','G152')
+    check(a['resId']=='10003' and a['serverCode']=='official' and a['gameExeName']==WEXE and a['gameDirName']==WOFFICIAL,'鸣潮官服布局变化')
+    check(not any(x['gameIdentity'].lower()==WAVE.lower() or x['gameId'].lower()==WID.lower() or x.get('resId')=='10004' for x in base['games']+base.get('reservationGames',[])),'启动器已含鸣潮 B 服或存在同名条目')
+    b=wave_channel()
     icon=Path(__file__).with_name('aki_bilibili.ico').read_bytes()
     check(sha(icon)=='bcc5b99157561376039aa841cfa528c925b229e38109b85bc18e475e9af7ed47','鸣潮 B 服图标校验失败')
     for root in paths:
@@ -285,90 +346,12 @@ def wave_entry(base,paths):
         check(u.scheme=='https' and (u.hostname or '').endswith(('.kurogame.com','.kurogame.xyz')) and u.path=='/launcher/game/10004_'+b['appKey']+'/G152/bilibili/index.json','鸣潮 B 服下载地址变化')
         b['backUpIconConfigUrl' if key.startswith('back') else 'iconConfigUrl']=b[key].rsplit('/',1)[0]+'/icon.json'
     check({x['name'] for x in b['bundles']}==set(LEVELS) and b['defaultBundleName'] in LEVELS,'鸣潮资源档位发生变化')
-    b.update(gameId=WID,gameIdentity=WAVE,gameStatus='online',gameDirName=WDIR,gameIcon='GameIcons/aki_bilibili.ico')
+    b.update(gameId=WID,gameIdentity=WAVE,gameStatus='online',gameDirName=shared_name,gameIcon='GameIcons/aki_bilibili.ico')
     b['gameName']['zh-Hans']='鸣潮（B服）'
     for pack in b['bundles']:
         check(pack['bundleDirName']==WOFFICIAL and pack['launchArgs']==['-krqlv='+pack['name'].lower()],'未知画质包')
-        pack['bundleDirName']=WDIR
+        pack['bundleDirName']=shared_name
     return b,icon
-
-def is_wave(folder):
-    return (folder/WEXE).is_file() and confirmed(folder)=='10004'
-
-def channel_dirs(paths):
-    for root in paths:
-        yield root
-        yield root/WOFFICIAL
-        yield root/WDIR
-        if root==P:continue
-        raw=contents(root/DATA)
-        if raw:
-            try:
-                model,entries=cache(raw)
-                for row in [model]+[e for e in entries if str(e.get('resId'))=='10004']:
-                    d=absolute(row.get('installDirPath'))
-                    if d:yield d
-            except (KeyError,ValueError,TypeError):pass
-
-def wave_paths(raw,paths,manual):
-    model,entries=cache(raw)
-    bound={}
-    forbidden={P/WOFFICIAL,P/DEFAULT_CN,P/DEFAULT_B,P/'kr_game_cache',P/'KuroBiliBackup',P/ACTIVE_VERSION}
-    for item in entries:
-        d=absolute(item.get('installDirPath'))
-        if str(item.get('resId'))!='10004':
-            if d:forbidden.add(d)
-            continue
-        k=item.get('bundleName') or 'default'
-        check(k in LEVELS+('default',) and k not in bound and d is not None,'鸣潮 B 服路径记录异常')
-        bound[k]=d.resolve()
-    def validate(d):
-        d=d.resolve()
-        check(len(d.parts)>1 and d!=P and d not in P.parents and not any(overlaps(d,o) for o in forbidden),'鸣潮 B 服目录与其他安装或缓存重叠：'+str(d))
-        ch=confirmed(d)
-        check(ch in [None,'10004'] and (not (d/WEXE).exists() or ch=='10004'),'鸣潮 B 服目录包含其他渠道文件：'+str(d))
-        if d not in bound.values() and ch is None and d.exists():check(d.is_dir() and not any(d.iterdir()),'默认的鸣潮 B 服目录已被占用')
-    default=(P/WDIR).resolve()
-    for d in set(bound.values())|{default}:validate(d)
-    active=set(d for d in bound.values() if is_wave(d))
-    if manual is not None:
-        check(is_wave(manual),'请选择有 10004 资源记录的鸣潮 B 服目录')
-        chosen=manual.resolve()
-        check(not active or chosen in active,'已有有效的鸣潮 B 服目录，不能直接覆盖。')
-        active.add(chosen)
-    elif not active:
-        discovered={d.resolve() for d in channel_dirs(paths) if is_wave(d)}
-        check(len(discovered)<=1,'找到多个鸣潮 B 服目录，请手动定位客户端。')
-        active=discovered
-    dirty=False
-    if len(active)==1:
-        chosen=next(iter(active))
-        validate(chosen)
-        # 只登记核验过的完整客户端。不写安装版本、包清单或下载状态。
-        for level in LEVELS:
-            old=bound.get(level)
-            if old is not None and old!=chosen:
-                check(old.exists() and old.is_dir() and not any(old.iterdir()),'已有其他资源目录或安装盘不在线，不能覆盖 '+str(old))
-                next(x for x in entries if str(x.get('resId'))=='10004' and x.get('bundleName')==level)['installDirPath']=str(chosen)
-                dirty=True
-            elif old is None:
-                entries.append(dict(resId='10004',bundleName=level,installDirPath=str(chosen)))
-                dirty=True
-            bound[level]=chosen
-    distinct=set(bound.values())|{default}
-    check(not any(a!=b and overlaps(a,b) for a in distinct for b in distinct),'鸣潮 B 服的资源目录相互嵌套')
-    installed=set()
-    for f in active:
-        meta=readjson(f/'launcherDownloadConfig.json')
-        packs=meta.get('bundles') or {}
-        if isinstance(packs,dict):
-            installed.update(k for k,item in packs.items() if k in LEVELS and isinstance(item,dict) and item.get('version') and bound.get(k)==f)
-    pref=next((level for level in LEVELS if level in installed),'HD')
-    print('鸣潮 B 服：',bound.get(pref,default),'（已识别）' if active else '（未安装或下载未完成）')
-    if dirty:
-        model['resources']=json.dumps(entries,ensure_ascii=False,separators=(',',':')) if isinstance(model.get('resources',''),str) else entries
-        raw=encode(model)
-    return raw,pref
 
 def frontend(original):
     # 只编辑本机 WebView 的展示资源。网络内容仍从原客户端自带的渠道地址读取。
@@ -419,40 +402,77 @@ def frontend(original):
         check(z.testzip() is None,'界面包验证失败')
     return out.getvalue()
 
-def layout(raw,remove=False,level='HD'):
+def layout(raw,remove=False,level='HD',installed=None):
     if remove and raw is None:return None
     d=decode(raw) if raw else {}
     d.setdefault('sidebarGames',[])
     d.setdefault('activeGameScope',{})
     d.setdefault('recentGames',{})
     d.setdefault('pcDevicePromptSuppressions',[])
-    if not remove and not d['activeGameScope']:
-        d['activeGameScope']=dict(gameIdentity=IDENT,gameId=GID,bundleName='default')
     items=d['sidebarGames']
     recent=d['recentGames']
-    scope=d.get('activeGameScope') or {}
     if remove:
         d['sidebarGames']=[i for i in items if i.get('gameIdentity') not in (IDENT,WAVE)]
         recent.pop(IDENT,None)
         recent.pop(WAVE,None)
+        scope=d.get('activeGameScope') or {}
         if scope.get('gameIdentity')==WAVE or scope.get('gameId')==WID:
             last=(recent.get('Aki') or {}).get('bundleName')
             d['activeGameScope']=dict(gameIdentity='Aki',gameId='G152',bundleName=last if last in LEVELS else 'HD')
         if scope.get('gameIdentity')==IDENT or scope.get('gameId')==GID:
             d['activeGameScope']={'gameIdentity':'Haru','gameId':'G148','bundleName':'default'}
-    else:
-        fresh=not any(i.get('gameIdentity')==WAVE for i in items)
-        for name in ['Aki','Haru',IDENT,WAVE]:
-            found=[i for i in items if i['gameIdentity'].lower()==name.lower()]
-            check(not found or (len(found)==1 and found[0]['gameIdentity']==name),'侧栏存在重复或不兼容的条目')
-            if not found:
-                items.append({'gameIdentity':name})
-        recent[IDENT]={'gameId':GID,'bundleName':'default'}
-        prior=(recent.get(WAVE) or {}).get('bundleName')
-        recent[WAVE]=dict(gameId=WID,bundleName=prior if prior in LEVELS else level)
-        if fresh:
-            d['activeGameScope']=dict(gameIdentity=WAVE,**recent[WAVE])
+        return raw if raw and decode(raw)==d else encode(d)
+    avail=[x for x in LEVELS if installed and x in installed]
+    if not avail: avail=[level if level in LEVELS else 'HD']
+    fresh=not any(i.get('gameIdentity')==WAVE for i in items)
+    for name in ['Aki','Haru',IDENT,WAVE]:
+        found=[i for i in items if i['gameIdentity'].lower()==name.lower()]
+        check(not found or (len(found)==1 and found[0]['gameIdentity']==name),'侧栏存在重复或不兼容的条目')
+        if not found:
+            items.append({'gameIdentity':name})
+    recent[IDENT]={'gameId':GID,'bundleName':'default'}
+    prior_aki=(recent.get('Aki') or {}).get('bundleName')
+    pref=prior_aki if prior_aki in avail else avail[0]
+    recent[WAVE]=dict(gameId=WID,bundleName=pref)
+    scope=d.get('activeGameScope') or {}
+    if fresh or not scope:
+        d['activeGameScope']=dict(gameIdentity=WAVE,gameId=WID,bundleName=pref)
+    elif (scope.get('gameIdentity')==WAVE or scope.get('gameId')==WID) and scope.get('bundleName') not in avail:
+        d['activeGameScope']=dict(gameIdentity=WAVE,gameId=WID,bundleName=pref)
     return raw if raw and decode(raw)==d else encode(d)
+
+def build_plan(config,ww,pgr,entry,waveinfo):
+    aki=one(config,'Aki','G152'); haru=one(config,'Haru','G148')
+    wave=wave_channel()
+    return {
+        'schema':2,
+        'launcherRoot':str(P),
+        'launcherVersion':ACTIVE_VERSION,
+        'games':{
+            'ww':{
+                'title':'鸣潮','exe':WEXE,'dir':str(ww['dir']),
+                'legacyDirs':[str(d) for d in ww['legacy']],
+                'installed':bool(ww['installed']),'version':ww['version'],'bundles':list(ww['bundles'] or []),
+                'identities':{'official':['Aki'],'bilibili':[WAVE]},
+                'gameIds':{'official':['G152'],'bilibili':[WID]},
+                'processNames':['Wuthering Waves','Client-Win64-Shipping'],
+                'packFile':'common.json',
+                'configUrl':{'official':aki['configUrl'],'bilibili':wave['configUrl']},
+                'backupUrl':{'official':aki['backUpConfigUrl'],'bilibili':wave['backUpConfigUrl']},
+            },
+            'pgr':{
+                'title':'战双帕弥什','exe':'PGR.exe','dir':str(pgr['dir']),
+                'legacyDirs':[str(d) for d in pgr['legacy']],
+                'installed':bool(pgr['installed']),'version':pgr['version'],'bundles':list(pgr['bundles'] or []),
+                'identities':{'official':['Haru'],'bilibili':[IDENT]},
+                'gameIds':{'official':['G148'],'bilibili':[GID]},
+                'processNames':['PGR'],
+                'packFile':'default.json',
+                'configUrl':{'official':haru['configUrl'],'bilibili':entry['configUrl']},
+                'backupUrl':{'official':haru['backUpConfigUrl'],'bilibili':entry['backUpConfigUrl']},
+            },
+        },
+    }
 
 def process(p,paths,mode,manual=None):
     global P,ACTIVE_VERSION
@@ -502,6 +522,7 @@ def process(p,paths,mode,manual=None):
     origweb=original(WEB,web)
     config=decode(orig)
     check(config['feappMD5'].lower()==md5(origweb),'原版界面与配置不配套')
+    plan=None
     if mode=='restore':
         newconfig,newweb=orig,origweb
         newicon=None if known(ICON,ico) else ico
@@ -512,13 +533,16 @@ def process(p,paths,mode,manual=None):
             prev=readjson(lastui)['before']
             newui=layout(base64.b64decode(prev),True) if prev else None
     else:
-        wave,wicon=wave_entry(config,paths)
+        ww_manual=manual if manual and (manual/WEXE).is_file() else None
+        pgr_manual=manual if manual and (manual/'PGR.exe').is_file() else None
+        if manual is not None:
+            check(ww_manual is not None or pgr_manual is not None,'请选择 Wuthering Waves.exe 或 PGR.exe。')
+        ww=resolve_game_dir('ww',olddata,ww_manual)
+        pgr=resolve_game_dir('pgr',olddata,pgr_manual)
+        check(not overlaps(ww['dir'],pgr['dir']),'鸣潮与战双的游戏目录不能相同或相互包含。')
+        wave,wicon=wave_entry(config,paths,ww['dir'].name)
         check(waveico is None or known(WICON,waveico) or waveico==wicon,'已有未识别的鸣潮 B 服图标')
-        bmanual=manual if manual and (manual/WEXE).is_file() else None
-        newdata=endpoints(olddata,paths,None if bmanual else manual)
-        newdata,pref=wave_paths(newdata,paths,bmanual)
-        check(ico is None or known(ICON,ico),'已有未识别的同名图标，停止覆盖')
-        entry,newicon=source_for(config,paths,ico)
+        entry,newicon=source_for(config,paths,ico,pgr['dir'].name)
         if not newicon:
             relative=Path('Assets/GameIcons/haru.ico')
             newicon=(p/relative).read_bytes()
@@ -535,7 +559,9 @@ def process(p,paths,mode,manual=None):
         expected=decode(orig)
         one(expected,'Haru','G148')['gameProfilePath']=''
         check(decoded==expected,'其他游戏配置发生变化')
-        newui=layout(ui,level=pref)
+        newdata=update_cache(olddata,ww['dir'],pgr['dir'])
+        if newdata is None: newdata=olddata
+        newui=layout(ui,level=(ww['bundles'][0] if ww['bundles'] else 'HD'),installed=ww['bundles'])
         if not (store/'platform_ui_state.bin.original').exists():
             prior=contents(trial/'platform_ui_state.bin.original') or ui
             if prior:save(store/'platform_ui_state.bin.original',prior)
@@ -550,21 +576,36 @@ def process(p,paths,mode,manual=None):
             if sha(data) not in hist: hist.append(sha(data))
         if before!=record:
             backups.append((meta,contents(meta),json.dumps(record,indent=2).encode()))
+        plan=build_plan(config,ww,pgr,entry,wave)
     changes=[(p/WICON,waveico,wicon),(p/ICON,ico,newicon),(p/WEB,web,newweb),(p/CONF,cfg,newconfig),(p.parent/STATE,ui,newui)]
     if newdata!=olddata:
         changes.append((P/DATA,olddata,newdata))
+    def summary():
+        print('共享包体目录：')
+        print('  鸣潮：',ww['dir'],'（'+('已识别 '+str(ww['version']) if ww['installed'] else '未安装')+'）')
+        print('  战双：',pgr['dir'],'（'+('已识别 '+str(pgr['version']) if pgr['installed'] else '未安装')+'）')
     if mode=='check':
         print('需要应用双服配置。' if any(x!=y for _,x,y in changes) else '双服配置已就绪。')
+        summary()
         return
-    if mode=="apply" and not any(x!=y for _,x,y in changes) and not backups:
-        print("双服配置已就绪。")
+    if mode=='apply' and not any(x!=y for _,x,y in changes) and not backups:
+        write_atomic(P/'KuroBiliBackup'/'channels'/'plan.json',json.dumps(plan,ensure_ascii=False,indent=1).encode('utf-8'))
+        print('双服配置已就绪。')
+        summary()
+        print('备份目录：',store)
         return
     ensure_closed()
     check(current(P)==p,'操作期间版本发生变化')
     check_path(P/DATA,olddata)
     check_path(P/STATE,ui)
     commit(backups+changes)
-    print('已还原原版启动器。' if mode=='restore' else '已确认双服配置：鸣潮官服、战双官服、战双 B 服、鸣潮 B 服。')
+    if mode=='apply' and plan is not None:
+        write_atomic(P/'KuroBiliBackup'/'channels'/'plan.json',json.dumps(plan,ensure_ascii=False,indent=1).encode('utf-8'))
+    if mode=='restore':
+        print('已还原原版启动器。')
+    else:
+        print('已确认双服配置：鸣潮官服、战双官服、战双 B 服、鸣潮 B 服（共用游戏目录）。')
+        summary()
     print('备份目录：',store)
 
 

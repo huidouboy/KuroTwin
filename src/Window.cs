@@ -62,21 +62,21 @@ sealed class Tool {
     var dlg=new OpenFileDialog{Title="选择库洛游戏目录内的 launcher.exe",Filter="库洛启动器|launcher.exe",CheckFileExists=true};
     if(dlg.ShowDialog(w)==true)Scan(Path.GetDirectoryName(dlg.FileName),true);
  }
- void ChooseBili(){
-    var dlg=new OpenFileDialog{Title="选择鸣潮或战双 B 服游戏本体",Filter="B 服游戏本体|Wuthering Waves.exe;PGR.exe",CheckFileExists=true};
+ void ChooseGame(){
+    var dlg=new OpenFileDialog{Title="选择已安装的鸣潮或战双游戏本体（Wuthering Waves.exe / PGR.exe）",Filter="游戏本体|Wuthering Waves.exe;PGR.exe",CheckFileExists=true};
     if(dlg.ShowDialog(w)==true){manual=Path.GetDirectoryName(dlg.FileName);mode="apply";Scan(root,true);}
  }
  void Manage() {
-    Page("管理双服配置","鸣潮和战双的官服、B 服分别使用独立入口。还原只恢复启动器配置，不会卸载游戏。",root+"\n版本  "+inv.roots[root]+(manual==null?"":"\nB 服  "+manual));
+    Page("管理双服配置","鸣潮和战双的官服、B 服共用同一份游戏文件；切换入口时后台守护会自动切换登录组件。还原会移除新增入口和守护，不会卸载游戏。",root+"\n版本  "+inv.roots[root]+(manual==null?"":"\n定位  "+manual));
     Btn("Primary","配置并打开",()=>{mode="apply";Run();});
-    Btn("Other","定位 B 服",ChooseBili);
+    Btn("Other","定位游戏",ChooseGame);
     Btn("Extra","还原原版",()=>{
-        if(MessageBox.Show(w,"移除双服入口，恢复当前版本的原始界面和配置？所有游戏文件都会保留。","还原原版",MessageBoxButton.OKCancel,MessageBoxImage.Question)==MessageBoxResult.OK){mode="restore";Run();}
+        if(MessageBox.Show(w,"移除双服入口与自动切服守护，并把游戏目录切回官服登录组件？所有游戏文件都会保留。","还原原版",MessageBoxButton.OKCancel,MessageBoxImage.Question)==MessageBoxResult.OK){mode="restore";Run();}
     });
  }
  async void Scan(string preferred=null,bool exact=false,bool afterInstall=false) {
    try{
-    Page("正在查找库洛游戏","找到后将核对双服配置，保留两个渠道的游戏文件。",null,"检查本机安装记录…");
+    Page("正在查找库洛游戏","找到后将核对双服配置，四个入口共用一份游戏文件。",null,"检查本机安装记录…");
     inv=await Task.Run(()=>Inventory.Scan(preferred));
     if(done)return;
     if(exact&&preferred!=null&&!inv.platforms.Contains(preferred,StringComparer.OrdinalIgnoreCase)){
@@ -103,15 +103,32 @@ sealed class Tool {
  async void Run(){
    try{
     bool restore=mode=="restore",test=mode=="check";
-    Page(restore?"正在还原启动器":test?"正在检查配置":"正在准备双服入口",restore?"游戏文件会保留。":"正在核对两个渠道的资源编号、目录和共享资料设置。",root+"  ·  "+inv.roots[root],"验证官方签名及同版本备份…");
+    Page(restore?"正在还原启动器":test?"正在检查配置":"正在准备双服入口",restore?"游戏文件会保留，并切回官服登录组件。":"正在核对两个渠道的资源编号、共享目录和登录组件。",root+"  ·  "+inv.roots[root],"验证官方签名及同版本备份…");
     locked=true;
-    string desc=await Task.Run(()=>Engine.Run(inv,root,mode,manual));
+    var poster=new Action<string,int>((s,n)=>{w.Dispatcher.BeginInvoke(new Action(()=>{if(!done)Meter(s,n);}));});
+    string desc=await Task.Run(()=>{
+        var lines=new List<string>();
+        string first=Engine.Run(inv,root,mode,manual);
+        if(!String.IsNullOrEmpty(first))lines.Add(first);
+        if(mode=="apply"){
+            ChannelSetup.StopGuard();
+            poster("正在准备共享包体登录组件…",-1);
+            var extra=ChannelSetup.Apply(root,poster,CancellationToken.None);
+            if(extra!=null)lines.AddRange(extra);
+        }else if(mode=="restore"){
+            ChannelSetup.StopGuard();
+            poster("正在切回官服登录组件…",-1);
+            var extra=ChannelSetup.Restore(root,poster,CancellationToken.None);
+            if(extra!=null)lines.AddRange(extra);
+        }
+        return String.Join("\n",lines);
+    });
     if(done)return;
     if(restore||test){
-       Page(restore?"已还原原版":"检查完成",restore?"两个渠道的客户端文件仍然保留。":"本次未写入启动器文件。",desc);
+       Page(restore?"已还原原版":"检查完成",restore?"启动器已恢复原版，游戏文件仍然保留。":"本次未写入启动器文件。",desc);
        Btn("Primary","完成",()=>w.Close());Btn("Other","管理配置",Manage);return;
     }
-    Page("双服入口已就绪","正在打开库洛游戏。可在左侧选择带 B 标记的鸣潮或战双入口。",root);
+    Page("双服入口已就绪","正在打开库洛游戏。四个入口共用同一份游戏文件；选择带 B 标记的入口时会自动切换登录组件。",desc);
     locked=true;
     await Task.Delay(550);
     Trust.Verify(Inventory.Launcher(root),false);
@@ -243,6 +260,7 @@ sealed class Tool {
  bool started=false;
  [STAThread] public static void Main(string[] args){
     try {
+        if(args.Contains("--guard")){Guard.Run(args);return;}
         bool owner;
         using(var gate=new Mutex(true,@"Local\KuroDualAssistant"+(new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator)?"Admin":"User"),out owner)){
           if(!owner){MessageBox.Show("双服助手已在运行。","双服助手");return;}

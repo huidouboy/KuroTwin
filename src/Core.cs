@@ -16,9 +16,9 @@ using System.Net;
 using System.Threading.Tasks;
 
 [assembly:AssemblyTitle("双服助手")]
-[assembly:AssemblyDescription("鸣潮、战双官服及 B 服配置助手（非官方）")]
-[assembly:AssemblyVersion("1.1.0.0")]
-[assembly:AssemblyFileVersion("1.1.0.0")]
+[assembly:AssemblyDescription("鸣潮、战双官服及 B 服共享包体助手（非官方）")]
+[assembly:AssemblyVersion("1.2.0.0")]
+[assembly:AssemblyFileVersion("1.2.0.0")]
 
 static class Trust {
  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]

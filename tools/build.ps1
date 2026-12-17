@@ -22,12 +22,14 @@ try {
         '/out:build\KuroTwin.exe', '/win32icon:build\launcher.ico',
         '/resource:build\payload.zip,payload.zip', '/resource:src\Window.xaml,Window.xaml',
         '/resource:build\launcher.ico,launcher.ico',
+        '/resource:src\baseline.json,baseline.json',
+        '/r:System.Core.dll',
         '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll',
         '/r:System.Web.Extensions.dll', '/r:Microsoft.CSharp.dll', '/r:System.Xaml.dll',
         '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll',
         "/r:$framework\WPF\WindowsBase.dll", "/r:$framework\WPF\PresentationCore.dll",
         "/r:$framework\WPF\PresentationFramework.dll",
-        'src\Core.cs', 'src\Official.cs', 'src\Window.cs'
+        'src\Core.cs', 'src\Official.cs', 'src\Channel.cs', 'src\Guard.cs', 'src\Window.cs'
     )
     & $csc @compilerArgs
     if ($LASTEXITCODE -ne 0) { throw 'C# 编译失败。' }
