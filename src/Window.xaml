@@ -1,63 +1,396 @@
 ﻿<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="双服助手" Width="666" SizeToContent="Height" WindowStartupLocation="CenterScreen" ResizeMode="CanMinimize" Background="#111821" Foreground="#F2F6FA" FontFamily="Microsoft YaHei UI" FontSize="14" UseLayoutRounding="True" SnapsToDevicePixels="True">
-<Window.Resources>
- <Style TargetType="Button">
-  <Setter Property="Foreground" Value="#E6F0F5"/><Setter Property="Background" Value="#253342"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="17,10"/><Setter Property="Cursor" Value="Hand"/><Setter Property="MinHeight" Value="38"/>
-  <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-   <Border x:Name="b" CornerRadius="8" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/></Border>
-   <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value=".80"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value=".62"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value=".42"/></Trigger></ControlTemplate.Triggers>
-  </ControlTemplate></Setter.Value></Setter>
- </Style>
- <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
- <Style x:Key="link" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}"><Setter Property="Foreground" Value="#9BB4C8"/><Setter Property="Background" Value="Transparent"/><Setter Property="Padding" Value="0,4"/><Setter Property="FontSize" Value="13"/><Setter Property="MinHeight" Value="26"/></Style>
-</Window.Resources>
-<StackPanel Background="#111821">
- <Grid Height="76">
-  <Grid.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Offset="0" Color="#1C2D39"/><GradientStop Offset="1" Color="#13202B"/></LinearGradientBrush></Grid.Background>
-  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="32,0">
-   <Image Name="Logo" Width="36" Height="36" RenderOptions.BitmapScalingMode="HighQuality"/>
-   <TextBlock Text="双服助手" FontSize="20" VerticalAlignment="Center" FontWeight="Bold" Margin="12,0"/><Border Background="#2B404C" CornerRadius="4" VerticalAlignment="Center" Padding="7,3"><TextBlock FontSize="11" Foreground="#ABD0DD" Text="非官方"/></Border>
-  </StackPanel>
-  <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,31,0">
-    <TextBlock Text="鸣潮官服" Foreground="#AFC1D2"/><TextBlock Text="  /  " Foreground="#536C7C"/><TextBlock Text="战双官服" Foreground="#AFC1D2"/><TextBlock Text="  /  " Foreground="#536C7C"/><TextBlock Text="战双 B 服" Foreground="#63DEDB"/><TextBlock Text="  /  " Foreground="#536C7C"/><TextBlock Text="鸣潮 B 服" Foreground="#63DEDB"/>
-  </StackPanel>
- </Grid>
- <StackPanel Margin="32,28,32,24">
-  <TextBlock Name="TitleText" Text="正在查找库洛游戏" FontWeight="Bold" FontSize="24" />
-  <TextBlock Name="Info" Text="找到后将核对双服配置，四个入口共用一份游戏文件。" Foreground="#B2C2D0" LineHeight="23" Margin="0,10,0,0"/>
-  <StackPanel Name="InstallBox" Visibility="Collapsed" Margin="0,23,0,0">
-   <TextBlock Text="安装位置" Foreground="#D7E4EB" FontSize="13"/>
-   <WrapPanel Name="DiskList" Margin="0,9,0,8"/>
-   <Border CornerRadius="7" Background="#0B121A" Padding="12,9">
-    <DockPanel>
-     <Button Name="Copy" Content="复制" DockPanel.Dock="Right" Style="{StaticResource link}" Foreground="#63DEDB" Margin="12,0,0,0"/>
-     <TextBox Name="Where" IsReadOnly="True" Text="请选择磁盘或自定义目录" Background="Transparent" BorderThickness="0" Foreground="#DAE7ED" TextWrapping="Wrap" VerticalAlignment="Center" />
+ Title="库洛双栖 KuroTwin" Width="1000" Height="720" WindowStartupLocation="CenterScreen" ResizeMode="NoResize" WindowStyle="None" Background="#0B131C" Foreground="#F2F7FA" FontFamily="Microsoft YaHei UI" FontSize="13" UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
+ <WindowChrome.WindowChrome>
+  <WindowChrome CaptionHeight="64" ResizeBorderThickness="0" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+ </WindowChrome.WindowChrome>
+ <Window.Resources>
+  <Style x:Key="Btn" TargetType="Button">
+   <Setter Property="Foreground" Value="#DCEAF2"/><Setter Property="Background" Value="#1B2C3A"/><Setter Property="BorderThickness" Value="0"/><Setter Property="Padding" Value="17,10"/><Setter Property="Cursor" Value="Hand"/><Setter Property="FontSize" Value="13"/><Setter Property="HorizontalContentAlignment" Value="Center"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+    <Border x:Name="b" CornerRadius="9" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+     <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+    </Border>
+    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value=".82"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value=".64"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value=".38"/></Trigger></ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource Btn}">
+   <Setter Property="Background" Value="#57E1D6"/><Setter Property="Foreground" Value="#04262A"/><Setter Property="FontWeight" Value="Bold"/><Setter Property="FontSize" Value="13.5"/><Setter Property="Padding" Value="20,11"/><Setter Property="MinHeight" Value="42"/>
+  </Style>
+  <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource Btn}">
+   <Setter Property="Background" Value="#1A2B39"/><Setter Property="Foreground" Value="#D4E4EF"/><Setter Property="Padding" Value="16,10"/><Setter Property="MinHeight" Value="42"/>
+  </Style>
+  <Style x:Key="SmallButton" TargetType="Button" BasedOn="{StaticResource Btn}">
+   <Setter Property="Background" Value="#192936"/><Setter Property="Foreground" Value="#C6DAE8"/><Setter Property="Padding" Value="12,7"/><Setter Property="FontSize" Value="12"/><Setter Property="MinHeight" Value="32"/>
+  </Style>
+  <Style x:Key="WindowButton" TargetType="Button" BasedOn="{StaticResource Btn}">
+   <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#92A9BA"/><Setter Property="Width" Value="34"/><Setter Property="Height" Value="30"/><Setter Property="Padding" Value="0"/><Setter Property="FontSize" Value="14"/>
+  </Style>
+  <Style x:Key="NavButton" TargetType="Button" BasedOn="{StaticResource Btn}">
+   <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#A9BECC"/><Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="Padding" Value="13,10"/><Setter Property="FontSize" Value="13.5"/><Setter Property="MinHeight" Value="40"/>
+  </Style>
+  <Style x:Key="SidebarDanger" TargetType="Button" BasedOn="{StaticResource Btn}">
+   <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#E28D9B"/><Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="Padding" Value="12,9"/><Setter Property="FontSize" Value="12.5"/><Setter Property="MinHeight" Value="36"/>
+  </Style>
+  <Style x:Key="SwitchToggle" TargetType="ToggleButton">
+   <Setter Property="Width" Value="46"/><Setter Property="Height" Value="26"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Focusable" Value="False"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
+    <Border x:Name="track" CornerRadius="13" Background="#243746">
+     <Ellipse x:Name="knob" Width="20" Height="20" Fill="#F3F8FB" HorizontalAlignment="Left" Margin="3,0,0,0"/>
+    </Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="#52E0D5"/><Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="knob" Property="Margin" Value="0,0,3,0"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="track" Property="Opacity" Value=".85"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="track" Property="Opacity" Value=".38"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+ </Window.Resources>
+ <Grid Background="#0B131C">
+  <Grid.RowDefinitions><RowDefinition Height="64"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+  <!-- 顶栏 -->
+  <Border Grid.Row="0" Background="#0E1923" BorderBrush="#1D2D3A" BorderThickness="0,0,0,1">
+   <Grid Margin="22,0,12,0">
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+     <Image Name="Logo" Width="33" Height="33" RenderOptions.BitmapScalingMode="HighQuality"/>
+     <StackPanel Margin="11,0,0,0" VerticalAlignment="Center">
+      <StackPanel Orientation="Horizontal">
+       <TextBlock Text="库洛双栖" FontSize="17" FontWeight="Bold" Foreground="#F4F9FC"/>
+       <Border Background="#163A3E" CornerRadius="5" Padding="7,2" Margin="9,0,0,0" VerticalAlignment="Center">
+        <TextBlock Text="v1.4 正式版" FontSize="10.5" Foreground="#78EFE4"/>
+       </Border>
+      </StackPanel>
+      <TextBlock Text="KuroTwin · 非官方双服助手" FontSize="10.5" Foreground="#748D9F" Margin="0,2,0,0"/>
+     </StackPanel>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" WindowChrome.IsHitTestVisibleInChrome="True">
+     <Border Name="HeaderLauncherPill" Background="#13232D" CornerRadius="12" Padding="11,5" Margin="0,0,8,0" VerticalAlignment="Center">
+      <StackPanel Orientation="Horizontal">
+       <Ellipse Name="HeaderDot" Width="7" Height="7" Fill="#E8B75E" VerticalAlignment="Center"/>
+       <TextBlock Name="HeaderLauncherText" Text="正在检测启动器…" FontSize="11.5" Foreground="#BFD2DF" Margin="7,0,0,0" VerticalAlignment="Center"/>
+      </StackPanel>
+     </Border>
+     <Button Name="MinButton" Content="—" Style="{StaticResource WindowButton}" ToolTip="最小化" AutomationProperties.Name="最小化"/>
+     <Button Name="CloseButton" Content="✕" Style="{StaticResource WindowButton}" ToolTip="关闭" AutomationProperties.Name="关闭窗口"/>
+    </StackPanel>
+   </Grid>
+  </Border>
+  <!-- 主体 -->
+  <Grid Grid.Row="1">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="212"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <!-- 侧栏 -->
+   <Border Grid.Column="0" Background="#0C1620" BorderBrush="#1D2D3A" BorderThickness="0,0,1,0">
+    <DockPanel Margin="14,20,14,15">
+     <StackPanel DockPanel.Dock="Bottom">
+      <Border Background="#10202B" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
+       <StackPanel>
+        <TextBlock Text="按需添加，随时可还原" FontSize="12" FontWeight="SemiBold" Foreground="#CEE1EC"/>
+        <TextBlock Text="官服入口始终保留；B 服和额外客户端只在你应用设置后写入启动器。" FontSize="11" Foreground="#7C96A8" LineHeight="17" Margin="0,4,0,0"/>
+       </StackPanel>
+      </Border>
+      <Button Name="RestoreNav" Content="还原原版启动器" Style="{StaticResource SidebarDanger}"/>
+      <TextBlock Text="v1.4.0 正式版 · 非官方工具" FontSize="10.5" Foreground="#5B7486" Margin="4,7,0,0"/>
+     </StackPanel>
+     <StackPanel>
+      <TextBlock Text="工作台" FontSize="10.5" Foreground="#617B8E" Margin="8,0,0,8"/>
+      <Button Name="NavHome" Content="入口设置" Style="{StaticResource NavButton}" Margin="0,0,0,5"/>
+      <Button Name="NavExtras" Content="额外客户端" Style="{StaticResource NavButton}" Margin="0,0,0,5"/>
+      <Button Name="NavPaths" Content="默认游戏路径" Style="{StaticResource NavButton}" Margin="0,0,0,5"/>
+     </StackPanel>
     </DockPanel>
    </Border>
-   <TextBlock FontSize="12" LineHeight="19" Foreground="#9EB0BF" Margin="0,10,0,0" Text="将打开库洛官方安装界面。请核对最终目录，若与此处不同，可复制上方路径并在官方界面中修改。"/>
-  </StackPanel>
-  <Border Name="DetailBox" Background="#192531" Padding="15,13" CornerRadius="8" Margin="0,20,0,0" Visibility="Collapsed">
-    <TextBlock Name="Detail" Foreground="#C3D6E1" FontFamily="Microsoft YaHei UI" FontSize="13" LineHeight="21" MaxHeight="300" TextTrimming="CharacterEllipsis"/>
-  </Border>
-  <WrapPanel Name="Choices" Margin="0,18,0,0" Visibility="Collapsed"/>
-  <StackPanel Name="Meter" Margin="0,25,0,5">
-   <ProgressBar Name="Progress" Height="5" Foreground="#5CE4DE" Background="#2A3744" BorderThickness="0" IsIndeterminate="True" />
-   <TextBlock Name="Status" Foreground="#90ADBF" FontSize="13" Margin="0,12,0,0" Text="检查本机安装记录…"/>
-  </StackPanel>
-  <WrapPanel Name="Actions" HorizontalAlignment="Right" Margin="0,26,0,0">
-   <Button Name="Aux" Visibility="Collapsed" Margin="0,0,10,0"/>
-   <Button Name="More" Visibility="Collapsed" Margin="0,0,10,0"/>
-   <Button Name="Extra" Visibility="Collapsed" Margin="0,0,10,0"/>
-   <Button Name="Other" Visibility="Collapsed" Margin="0,0,10,0"/>
-   <Button Name="Primary" Background="#5CE4DE" Foreground="#06252A" FontWeight="Bold" MinWidth="135" Visibility="Collapsed"/>
-  </WrapPanel>
- </StackPanel>
- <Border BorderBrush="#24323F" BorderThickness="0,1,0,0" Padding="32,13">
-  <DockPanel>
-    <Button Name="Site" DockPanel.Dock="Right" Content="前往鸣潮官网  ↗" Style="{StaticResource link}"/>
-    <TextBlock Name="Foot" VerticalAlignment="Center" FontSize="12" Foreground="#8FA3B3" Text="按住 Shift 启动可管理或还原配置"/>
-  </DockPanel>
- </Border>
-</StackPanel>
+   <!-- 内容区 -->
+   <Grid Grid.Column="1">
+    <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <ScrollViewer Name="MainScroll" Grid.Row="0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+     <Grid Margin="30,22,30,18">
+      <!-- 首页：入口设置 -->
+      <StackPanel Name="HomePage">
+       <TextBlock Text="入口设置" FontSize="26" FontWeight="Bold" Foreground="#F4F9FC"/>
+       <TextBlock Text="默认保留官服入口；需要 B 服时按需开启，还可以隐藏用不到的官服入口，让启动器只显示你实际会玩的服。" FontSize="12.5" Foreground="#9AB1C2" Margin="0,6,0,0"/>
+       <!-- 启动器信息 -->
+       <Border Background="#111D28" BorderBrush="#213443" BorderThickness="1" CornerRadius="12" Padding="16,12" Margin="0,14,0,14">
+        <Grid>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+         <Border Width="38" Height="38" CornerRadius="10" Background="#16323D" VerticalAlignment="Center">
+          <TextBlock Text="库" FontSize="16" FontWeight="Bold" Foreground="#75EBE1" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+         </Border>
+         <StackPanel Grid.Column="1" Margin="12,0,10,0" VerticalAlignment="Center">
+          <StackPanel Orientation="Horizontal">
+           <TextBlock Text="库洛游戏启动器" FontSize="13.5" FontWeight="SemiBold" Foreground="#EAF3F8"/>
+           <Border Background="#15343A" CornerRadius="4" Padding="6,1" Margin="8,0,0,0" VerticalAlignment="Center">
+            <TextBlock Name="LauncherVersionText" Text="版本 —" FontSize="10.5" Foreground="#72E8DE"/>
+           </Border>
+          </StackPanel>
+          <TextBlock Name="LauncherPathText" Text="正在检测…" FontSize="11.5" Foreground="#8CA6B8" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Margin="0,3,0,0"/>
+          <TextBlock Name="LauncherManualText" FontSize="11" Foreground="#E5B969" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Margin="0,2,0,0" Visibility="Collapsed"/>
+         </StackPanel>
+         <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button Name="RescanButton" Content="重新检测" Style="{StaticResource SmallButton}" Margin="0,0,6,0"/>
+          <Button Name="OpenPathsButton" Content="默认路径" Style="{StaticResource SmallButton}" Margin="0,0,6,0"/>
+          <Button Name="LocateLauncherButton" Content="更换启动器" Style="{StaticResource SmallButton}"/>
+         </StackPanel>
+        </Grid>
+       </Border>
+       <!-- 游戏入口 -->
+       <Grid Margin="2,0,2,9">
+        <TextBlock Text="游戏入口" FontSize="13.5" FontWeight="SemiBold" Foreground="#DCEAF2"/>
+        <TextBlock Text="可隐藏不用的官服入口 · B 服按需添加" FontSize="11.5" Foreground="#6E889B" HorizontalAlignment="Right"/>
+       </Grid>
+       <Grid Margin="0,0,0,14">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Border Name="WwCard" Grid.Column="0" Background="#121F2B" BorderBrush="#223646" BorderThickness="1" CornerRadius="12" Padding="16,14">
+         <StackPanel>
+          <Grid>
+           <StackPanel Orientation="Horizontal">
+            <Border Width="40" Height="40" CornerRadius="11" Background="#17343F">
+             <TextBlock Text="鸣" FontSize="17" FontWeight="Bold" Foreground="#7EEBE3" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+             <TextBlock Text="鸣潮" FontSize="15.5" FontWeight="Bold" Foreground="#F1F7FA"/>
+             <Border Background="#1A2C3A" CornerRadius="4" Padding="6,1" HorizontalAlignment="Left" Margin="0,4,0,0">
+              <TextBlock Text="官服 · 默认显示" FontSize="10" Foreground="#A8C0D2"/>
+             </Border>
+            </StackPanel>
+           </StackPanel>
+           <ToggleButton Name="WwBiliToggle" Style="{StaticResource SwitchToggle}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,0,0" AutomationProperties.Name="添加鸣潮 B 服入口"/>
+          </Grid>
+          <Border Height="1" Background="#1E3040" Margin="0,12,0,10"/>
+          <Grid>
+           <TextBlock Text="添加 B 服入口" FontSize="12.5" FontWeight="SemiBold" Foreground="#DDEAF2"/>
+           <TextBlock Name="WwBiliState" Text="未添加" FontSize="11.5" Foreground="#7F98AA" HorizontalAlignment="Right"/>
+          </Grid>
+          <TextBlock Name="WwBiliHint" Text="仅保留鸣潮官服入口，不改动启动器。" FontSize="11.5" Foreground="#8FA7B9" LineHeight="18" Margin="0,5,0,0"/>
+          <Border Name="WwOfficialBox" Visibility="Collapsed" Background="#0F1A24" CornerRadius="8" Padding="10,8" Margin="0,10,0,0">
+           <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+             <TextBlock Text="同时显示官服入口" FontSize="11.5" FontWeight="SemiBold" Foreground="#D7E7F0"/>
+             <TextBlock Name="WwOfficialHint" Text="关闭后启动器只显示鸣潮 B 服入口，不再看到官服鸣潮。" FontSize="10.5" Foreground="#7F98AA" LineHeight="16" Margin="0,2,0,0"/>
+            </StackPanel>
+            <ToggleButton Name="WwOfficialToggle" Grid.Column="1" Style="{StaticResource SwitchToggle}" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="鸣潮同时显示官服入口"/>
+           </Grid>
+          </Border>
+         </StackPanel>
+        </Border>
+        <Border Name="PgrCard" Grid.Column="2" Background="#121F2B" BorderBrush="#223646" BorderThickness="1" CornerRadius="12" Padding="16,14">
+         <StackPanel>
+          <Grid>
+           <StackPanel Orientation="Horizontal">
+            <Border Width="40" Height="40" CornerRadius="11" Background="#36232D">
+             <TextBlock Text="战" FontSize="17" FontWeight="Bold" Foreground="#FF9BAA" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+             <TextBlock Text="战双帕弥什" FontSize="15.5" FontWeight="Bold" Foreground="#F1F7FA"/>
+             <Border Background="#1A2C3A" CornerRadius="4" Padding="6,1" HorizontalAlignment="Left" Margin="0,4,0,0">
+              <TextBlock Text="官服 · 默认显示" FontSize="10" Foreground="#A8C0D2"/>
+             </Border>
+            </StackPanel>
+           </StackPanel>
+           <ToggleButton Name="PgrBiliToggle" Style="{StaticResource SwitchToggle}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,0,0" AutomationProperties.Name="添加战双 B 服入口"/>
+          </Grid>
+          <Border Height="1" Background="#1E3040" Margin="0,12,0,10"/>
+          <Grid>
+           <TextBlock Text="添加 B 服入口" FontSize="12.5" FontWeight="SemiBold" Foreground="#DDEAF2"/>
+           <TextBlock Name="PgrBiliState" Text="未添加" FontSize="11.5" Foreground="#7F98AA" HorizontalAlignment="Right"/>
+          </Grid>
+          <TextBlock Name="PgrBiliHint" Text="仅保留战双官服入口，不改动启动器。" FontSize="11.5" Foreground="#8FA7B9" LineHeight="18" Margin="0,5,0,0"/>
+          <Border Name="PgrOfficialBox" Visibility="Collapsed" Background="#0F1A24" CornerRadius="8" Padding="10,8" Margin="0,10,0,0">
+           <Grid>
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+             <TextBlock Text="同时显示官服入口" FontSize="11.5" FontWeight="SemiBold" Foreground="#D7E7F0"/>
+             <TextBlock Name="PgrOfficialHint" Text="关闭后启动器只显示战双 B 服入口，不再看到官服战双。" FontSize="10.5" Foreground="#7F98AA" LineHeight="16" Margin="0,2,0,0"/>
+            </StackPanel>
+            <ToggleButton Name="PgrOfficialToggle" Grid.Column="1" Style="{StaticResource SwitchToggle}" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="战双同时显示官服入口"/>
+           </Grid>
+          </Border>
+         </StackPanel>
+        </Border>
+       </Grid>
+       <!-- 额外客户端摘要 -->
+       <Border Background="#111D28" BorderBrush="#213443" BorderThickness="1" CornerRadius="12" Padding="16,12">
+        <Grid>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+         <Border Width="36" Height="36" CornerRadius="10" Background="#1A2A38" VerticalAlignment="Center">
+          <TextBlock Text="＋" FontSize="19" FontWeight="Bold" Foreground="#A9C9DD" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+         </Border>
+         <StackPanel Grid.Column="1" Margin="12,0,10,0" VerticalAlignment="Center">
+          <TextBlock Text="额外客户端" FontSize="13" FontWeight="SemiBold" Foreground="#E4EFF5"/>
+          <TextBlock Name="ExtrasHomeSummary" Text="暂无额外客户端" FontSize="11.5" Foreground="#829CAF" Margin="0,3,0,0"/>
+         </StackPanel>
+         <Button Name="HomeManageExtras" Grid.Column="2" Content="管理 →" Style="{StaticResource SmallButton}" VerticalAlignment="Center"/>
+        </Grid>
+       </Border>
+       <Border Background="#0F1A24" CornerRadius="9" Padding="12,9" Margin="0,11,0,0">
+        <TextBlock Text="应用设置时会自动关闭正在运行的库洛启动器与切服守护。未开启任何 B 服入口时，只打开官方启动器，不添加额外入口。" FontSize="11" Foreground="#7891A4" LineHeight="17"/>
+       </Border>
+      </StackPanel>
+      <!-- 额外客户端页 -->
+      <StackPanel Name="ExtrasPage" Visibility="Collapsed">
+       <TextBlock Text="额外客户端" FontSize="26" FontWeight="Bold" Foreground="#F4F9FC"/>
+       <TextBlock Text="为同一游戏保留多套独立目录的客户端，各自拥有独立的画面设置。修改后点击底部按钮统一生效。" FontSize="12.5" Foreground="#9AB1C2" Margin="0,6,0,0"/>
+       <Grid Margin="2,18,2,9">
+        <TextBlock Name="ExtrasListTitle" Text="当前列表" FontSize="13.5" FontWeight="SemiBold" Foreground="#DCEAF2"/>
+        <TextBlock Text="同一游戏目录可分别添加官服与 B 服，组成自动切服的一对入口" FontSize="11.5" Foreground="#6E889B" HorizontalAlignment="Right"/>
+       </Grid>
+       <Border Name="ExtrasEmptyCard" Background="#111D28" BorderBrush="#213443" BorderThickness="1" CornerRadius="11" Padding="18,20" Visibility="Collapsed">
+        <StackPanel>
+         <TextBlock Text="还没有额外客户端" FontSize="14" FontWeight="SemiBold" Foreground="#DDEAF2"/>
+         <TextBlock Text="在下方选择游戏与渠道，再挑选一个客户端目录或空文件夹即可开始添加。" FontSize="12" Foreground="#839CAF" Margin="0,5,0,0"/>
+        </StackPanel>
+       </Border>
+       <StackPanel Name="ExtrasListPanel"/>
+       <Grid Margin="2,16,2,9">
+        <TextBlock Text="添加新客户端" FontSize="13.5" FontWeight="SemiBold" Foreground="#DCEAF2"/>
+        <TextBlock Text="先选游戏与渠道，再选择目录" FontSize="11.5" Foreground="#6E889B" HorizontalAlignment="Right"/>
+       </Grid>
+       <Border Background="#111D28" BorderBrush="#213443" BorderThickness="1" CornerRadius="12" Padding="16,14">
+        <StackPanel>
+         <WrapPanel>
+          <Button Name="AddWwOfficial" Content="＋ 鸣潮 · 官服" Style="{StaticResource SmallButton}" Margin="0,0,8,8" Padding="13,8"/>
+          <Button Name="AddWwBili" Content="＋ 鸣潮 · B 服" Style="{StaticResource SmallButton}" Margin="0,0,8,8" Padding="13,8"/>
+          <Button Name="AddPgrOfficial" Content="＋ 战双 · 官服" Style="{StaticResource SmallButton}" Margin="0,0,8,8" Padding="13,8"/>
+          <Button Name="AddPgrBili" Content="＋ 战双 · B 服" Style="{StaticResource SmallButton}" Margin="0,0,8,8" Padding="13,8"/>
+         </WrapPanel>
+         <TextBlock Text="已有客户端：选择包含 Wuthering Waves.exe / PGR.exe 的完整客户端目录；尚未下载：选择一个空文件夹，之后在启动器对应入口下载。" FontSize="11.5" Foreground="#839CAF" LineHeight="18" Margin="0,2,0,0"/>
+        </StackPanel>
+       </Border>
+       <Border Background="#0F1A24" CornerRadius="9" Padding="12,10" Margin="0,11,0,0">
+        <TextBlock Text="移除只会删除启动器入口和切换组件，不会删除游戏目录与画面设置文件。B 服额外客户端只在应用后才会启用自动切服守护。" FontSize="11" Foreground="#7891A4" LineHeight="17"/>
+       </Border>
+      </StackPanel>
+      <!-- 默认游戏路径页：固定 / 自动检测每个游戏的默认（第一份）游戏包体 -->
+      <StackPanel Name="PathsPage" Visibility="Collapsed">
+       <TextBlock Text="默认游戏路径" FontSize="26" FontWeight="Bold" Foreground="#F4F9FC"/>
+       <TextBlock Text="指定官方启动器里鸣潮 / 战双默认（第一份）游戏包体的位置，与官服 / B 服切换无关。固定后每次应用都会使用这里指定的目录，不再被启动器自动检测改来改去。" FontSize="12.5" Foreground="#9AB1C2" LineHeight="20" Margin="0,6,0,0"/>
+       <Grid Margin="2,16,2,9">
+        <TextBlock Text="默认游戏包体（第 1 份）" FontSize="13.5" FontWeight="SemiBold" Foreground="#DCEAF2"/>
+        <TextBlock Text="额外客户端（第 2、3 份…）仍在「额外客户端」管理" FontSize="11.5" Foreground="#6E889B" HorizontalAlignment="Right"/>
+       </Grid>
+       <StackPanel Name="PathsListPanel"/>
+       <Border Background="#101A24" CornerRadius="9" Padding="12,10" Margin="0,4,0,0">
+        <TextBlock Text="「固定路径」开启后，助手在应用设置、检查配置以及后台切服记录中都会使用指定目录；关闭则回到自动检测，由启动器缓存、常见目录和手动参数决定。修改会立即保存到 KuroBiliBackup\paths.json，点击「应用并打开启动器」或回到入口设置后应用才会写入启动器。" FontSize="11" Foreground="#7891A4" LineHeight="17"/>
+       </Border>
+      </StackPanel>
+      <!-- 自适应配置页：没有官方启动器时，只为检测到的 B 服单游戏启动器显示单独配置 -->
+      <StackPanel Name="AdaptivePage" Visibility="Collapsed">
+       <TextBlock Text="自适应配置" FontSize="26" FontWeight="Bold" Foreground="#F4F9FC"/>
+       <TextBlock Text="未检测到官方统一启动器。B 服的鸣潮和战双是各自独立的启动器，这里检测到哪个就只为哪个显示配置项。" FontSize="12.5" Foreground="#9AB1C2" LineHeight="20" Margin="0,6,0,0"/>
+       <Grid Margin="2,16,2,9">
+        <TextBlock Text="已检测到的 B 服" FontSize="13.5" FontWeight="SemiBold" Foreground="#DCEAF2"/>
+        <TextBlock Name="AdaptiveCountText" Text="" FontSize="11.5" Foreground="#6E889B" HorizontalAlignment="Right"/>
+       </Grid>
+       <StackPanel Name="AdaptiveClientList"/>
+       <Border Background="#101A24" CornerRadius="9" Padding="12,10" Margin="0,5,0,0">
+        <TextBlock Text="官方统一启动器始终优先：一旦电脑安装了库洛官方统一启动器，助手会直接使用官方启动器配置，不再显示本页面。这里的配置只会写入检测到的 B 服启动器，不会影响其他启动器。" FontSize="11" Foreground="#7891A4" LineHeight="17"/>
+       </Border>
+       <Border Background="#15212A" BorderBrush="#243744" BorderThickness="1" CornerRadius="10" Padding="13,11" Margin="0,11,0,0">
+        <StackPanel>
+         <TextBlock Text="官服切换是怎么工作的？" FontSize="12" FontWeight="SemiBold" Foreground="#CFE1EC"/>
+         <TextBlock Text="开启后，助手会在对应的 B 服启动器里追加一个「官服」入口（侧栏带官字角标），原来的 B 服入口保留（带 B 字角标）。两个入口共用同一份游戏文件；选中哪个入口，后台守护就自动把登录组件切换成对应渠道。" FontSize="11.2" Foreground="#829CAF" LineHeight="17" Margin="0,4,0,0"/>
+        </StackPanel>
+       </Border>
+      </StackPanel>
+      <!-- 安装页 -->
+      <StackPanel Name="InstallPagePanel" Visibility="Collapsed">
+       <TextBlock Text="安装库洛游戏启动器" FontSize="26" FontWeight="Bold" Foreground="#F4F9FC"/>
+       <TextBlock Text="未找到可用的国服统一启动器。选择目标磁盘下载官方安装包，或手动定位已有的 launcher.exe。" FontSize="12.5" Foreground="#9AB1C2" Margin="0,6,0,0"/>
+       <TextBlock Text="安装位置" Foreground="#D7E4EB" FontSize="12.5" FontWeight="SemiBold" Margin="0,18,0,0"/>
+       <WrapPanel Name="DiskList" Margin="0,9,0,8"/>
+       <Border CornerRadius="9" Background="#0A1118" BorderBrush="#1E3040" BorderThickness="1" Padding="12,9">
+        <DockPanel>
+         <Button Name="Copy" Content="复制" DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Foreground="#63DEDB" Margin="10,0,0,0" MinHeight="28" Padding="10,4"/>
+         <TextBox Name="Where" IsReadOnly="True" Text="请选择磁盘或自定义目录" Background="Transparent" BorderThickness="0" Foreground="#DAE7ED" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12.5"/>
+        </DockPanel>
+       </Border>
+       <TextBlock FontSize="11.5" LineHeight="18" Foreground="#8EA7B9" Margin="0,9,0,0" Text="将打开库洛官方安装界面。请核对最终目录，若与此处不同，可复制上方路径并在官方界面中修改。"/>
+       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+        <Button Name="InstallExtra" Content="使用本地安装包" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+        <Button Name="InstallOther" Content="已有启动器" Style="{StaticResource SecondaryButton}" Margin="0,0,8,0"/>
+        <Button Name="InstallPrimary" Content="下载并运行官方安装包" Style="{StaticResource PrimaryButton}"/>
+       </StackPanel>
+       <TextBlock Text="仅安装启动器，不会自动下载游戏，也不会默认添加 B 服入口。" FontSize="11" Foreground="#6F889B" Margin="0,15,0,0"/>
+      </StackPanel>
+      <!-- 状态 / 结果页 -->
+      <StackPanel Name="StatusPage" Visibility="Collapsed">
+       <TextBlock Name="TitleText" Text="正在查找库洛游戏" FontSize="26" FontWeight="Bold" Foreground="#F4F9FC"/>
+       <TextBlock Name="Info" Text="找到后将核对配置。" Foreground="#9AB1C2" FontSize="12.5" LineHeight="21" Margin="0,7,0,0"/>
+       <Border Name="DetailBox" Background="#111D28" BorderBrush="#213443" BorderThickness="1" Padding="15,13" CornerRadius="10" Margin="0,16,0,0" Visibility="Collapsed">
+        <ScrollViewer MaxHeight="270" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+         <TextBlock Name="Detail" Foreground="#C3D6E1" FontSize="12.5" LineHeight="21"/>
+        </ScrollViewer>
+       </Border>
+       <WrapPanel Name="Choices" Margin="0,14,0,0" Visibility="Collapsed"/>
+       <Border Name="Meter" Margin="0,22,0,0" Visibility="Collapsed">
+        <StackPanel>
+         <ProgressBar Name="Progress" Height="6" Foreground="#5CE4DE" Background="#223542" BorderThickness="0" IsIndeterminate="True"/>
+         <TextBlock Name="Status" Foreground="#8FAABD" FontSize="12.5" Margin="0,11,0,0" Text="检查本机安装记录…"/>
+        </StackPanel>
+       </Border>
+       <WrapPanel Name="Actions" HorizontalAlignment="Right" Margin="0,24,0,0" Visibility="Collapsed">
+        <Button Name="Aux" Margin="0,0,8,0"/><Button Name="More" Margin="0,0,8,0"/><Button Name="Extra" Margin="0,0,8,0"/><Button Name="Other" Margin="0,0,8,0"/><Button Name="Primary"/>
+       </WrapPanel>
+      </StackPanel>
+     </Grid>
+    </ScrollViewer>
+    <!-- 首页底部操作栏 -->
+    <Border Name="HomeActionBar" Grid.Row="1" Background="#0E1923" BorderBrush="#1D2D3A" BorderThickness="0,1,0,0" Padding="28,11">
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+       <TextBlock Name="HomeSummaryTitle" Text="将保留官方启动器原样" FontSize="13" FontWeight="SemiBold" Foreground="#E5F0F6" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+       <TextBlock Name="HomeSummarySub" Text="未选择 B 服入口" FontSize="11" Foreground="#7D96A8" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+       <Button Name="HomeCheckButton" Content="仅检查配置" Style="{StaticResource SecondaryButton}" Margin="0,0,9,0"/>
+       <Button Name="HomeApplyButton" Content="应用并打开启动器" Style="{StaticResource PrimaryButton}" MinWidth="164"/>
+      </StackPanel>
+     </Grid>
+    </Border>
+    <!-- 额外客户端底部操作栏 -->
+    <Border Name="ExtrasActionBar" Grid.Row="1" Visibility="Collapsed" Background="#0E1923" BorderBrush="#1D2D3A" BorderThickness="0,1,0,0" Padding="28,11">
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+       <TextBlock Name="ExtrasSummaryTitle" Text="暂无更改" FontSize="13" FontWeight="SemiBold" Foreground="#E5F0F6" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+       <TextBlock Name="ExtrasSummarySub" Text="添加或标记要移除的客户端后，再点击右侧按钮保存并应用" FontSize="11" Foreground="#7D96A8" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+       <Button Name="ExtrasBackButton" Content="放弃更改" Style="{StaticResource SecondaryButton}" Margin="0,0,9,0"/>
+       <Button Name="ExtrasApplyButton" Content="返回入口设置" Style="{StaticResource PrimaryButton}" MinWidth="164"/>
+      </StackPanel>
+     </Grid>
+    </Border>
+    <!-- 默认游戏路径页底部操作栏 -->
+    <Border Name="PathsActionBar" Grid.Row="1" Visibility="Collapsed" Background="#0E1923" BorderBrush="#1D2D3A" BorderThickness="0,1,0,0" Padding="28,11">
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+       <TextBlock Name="PathsSummaryTitle" Text="默认游戏路径：自动检测" FontSize="13" FontWeight="SemiBold" Foreground="#E5F0F6" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+       <TextBlock Name="PathsSummarySub" Text="路径设置已自动保存，应用后生效" FontSize="11" Foreground="#7D96A8" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+       <Button Name="PathsBackButton" Content="返回入口设置" Style="{StaticResource SecondaryButton}" Margin="0,0,9,0"/>
+       <Button Name="PathsApplyButton" Content="应用并打开启动器" Style="{StaticResource PrimaryButton}" MinWidth="164"/>
+      </StackPanel>
+     </Grid>
+    </Border>
+    <!-- 自适应页底部操作栏 -->
+    <Border Name="AdaptiveActionBar" Grid.Row="1" Visibility="Collapsed" Background="#0E1923" BorderBrush="#1D2D3A" BorderThickness="0,1,0,0" Padding="28,11">
+     <Grid>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+       <TextBlock Name="AdaptiveSummaryTitle" Text="将保持 B 服启动器原样" FontSize="13" FontWeight="SemiBold" Foreground="#E5F0F6" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+       <TextBlock Name="AdaptiveSummarySub" Text="只显示检测到的游戏；按需开启上方「添加官服切换」，应用后只为开启的启动器写入" FontSize="11" Foreground="#7D96A8" Margin="0,3,0,0" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+      </StackPanel>
+      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+       <Button Name="AdaptiveRescanButton" Content="重新检测" Style="{StaticResource SecondaryButton}" Margin="0,0,9,0"/>
+       <Button Name="AdaptiveApplyButton" Content="应用配置" Style="{StaticResource PrimaryButton}" MinWidth="148"/>
+      </StackPanel>
+     </Grid>
+    </Border>
+   </Grid>
+  </Grid>
+ </Grid>
 </Window>
-

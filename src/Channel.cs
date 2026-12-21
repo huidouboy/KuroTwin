@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -33,6 +33,8 @@ sealed class PlanGame {
     public string dir { get; set; }
     public List<string> legacyDirs { get; set; }
     public bool installed { get; set; }
+    public bool biliEnabled { get; set; }
+    public string baseChannel { get; set; }
     public string version { get; set; }
     public List<string> bundles { get; set; }
     public Dictionary<string, List<string>> identities { get; set; }
@@ -61,6 +63,8 @@ sealed class ChannelPlan {
     public int schema { get; set; }
     public string launcherRoot { get; set; }
     public string launcherVersion { get; set; }
+    public bool adaptive { get; set; }
+    public string baseChannel { get; set; }
     public Dictionary<string, PlanGame> games { get; set; }
     public List<PlanExtra> extras { get; set; }
 }
@@ -80,6 +84,89 @@ sealed class ExtrasFile {
     public int schema { get; set; }
     public int nextUid { get; set; }
     public List<ExtraItem> items { get; set; }
+}
+
+// v1.4 起 B 服入口改为按需添加。设置保存在启动器目录 KuroBiliBackup\features.json。
+sealed class FeaturesFile {
+    public int schema { get; set; }
+    public bool wwBili { get; set; }
+    public bool pgrBili { get; set; }
+    // 是否在启动器中显示对应的官方入口（默认显示；仅在该游戏启用 B 服时允许隐藏）。
+    public bool? wwOfficial { get; set; }
+    public bool? pgrOfficial { get; set; }
+}
+
+static class FeaturesStore {
+    internal static string PathFor(string root) { return Path.Combine(root, "KuroBiliBackup", "features.json"); }
+    internal static FeaturesFile Load(string root) {
+        FeaturesFile f = null;
+        string path = PathFor(root);
+        try {
+            if (File.Exists(path)) f = ChanFiles.ReadJson<FeaturesFile>(path);
+        } catch { f = null; }
+        if (f == null) {
+            f = new FeaturesFile();
+            // 从 v1.3 升级：旧版本默认写入过两个 B 服入口时保留其已启用状态；
+            // 全新安装或从未配置过 B 服时一律默认关闭，由用户在设置中自行开启。
+            try {
+                string plan = Path.Combine(root, "KuroBiliBackup", "channels", "plan.json");
+                if (File.Exists(plan)) {
+                    var map = ChanFiles.ReadMap(plan);
+                    object schema; int n = 0;
+                    if (map != null && map.TryGetValue("schema", out schema) && schema != null && int.TryParse(Convert.ToString(schema), out n) && n < 3) {
+                        f.wwBili = true; f.pgrBili = true;
+                    }
+                }
+            } catch { }
+        }
+        if (f.wwOfficial == null) f.wwOfficial = true;
+        if (f.pgrOfficial == null) f.pgrOfficial = true;
+        if (!f.wwBili) f.wwOfficial = true;
+        if (!f.pgrBili) f.pgrOfficial = true;
+        f.schema = 2;
+        return f;
+    }
+    internal static void Save(string root, FeaturesFile f) {
+        if (f == null) f = new FeaturesFile();
+        if (f.wwOfficial == null) f.wwOfficial = true;
+        if (f.pgrOfficial == null) f.pgrOfficial = true;
+        f.schema = 2;
+        ChanFiles.WriteJson(PathFor(root), f);
+    }
+}
+
+// v1.4 Beta 5：官方启动器里每个游戏的默认（第一份）游戏包体路径。
+// auto 模式沿用启动器记录自动检测；pinned 模式每次应用都强制使用指定目录。
+sealed class PathsFile {
+    public int schema { get; set; }
+    public bool wwPinned { get; set; }
+    public string wwDir { get; set; }
+    public bool pgrPinned { get; set; }
+    public string pgrDir { get; set; }
+}
+
+static class PathsStore {
+    internal static string PathFor(string root) { return Path.Combine(root, "KuroBiliBackup", "paths.json"); }
+    internal static PathsFile Load(string root) {
+        PathsFile f = null;
+        try { if (File.Exists(PathFor(root))) f = ChanFiles.ReadJson<PathsFile>(PathFor(root)); } catch { f = null; }
+        if (f == null) f = new PathsFile();
+        f.schema = 1;
+        f.wwDir = String.IsNullOrWhiteSpace(f.wwDir) ? null : f.wwDir.Trim();
+        f.pgrDir = String.IsNullOrWhiteSpace(f.pgrDir) ? null : f.pgrDir.Trim();
+        if (String.IsNullOrEmpty(f.wwDir)) f.wwPinned = false;
+        if (String.IsNullOrEmpty(f.pgrDir)) f.pgrPinned = false;
+        return f;
+    }
+    internal static void Save(string root, PathsFile f) {
+        if (f == null) f = new PathsFile();
+        f.schema = 1;
+        f.wwDir = String.IsNullOrWhiteSpace(f.wwDir) ? null : f.wwDir.Trim();
+        f.pgrDir = String.IsNullOrWhiteSpace(f.pgrDir) ? null : f.pgrDir.Trim();
+        if (String.IsNullOrEmpty(f.wwDir)) f.wwPinned = false;
+        if (String.IsNullOrEmpty(f.pgrDir)) f.pgrPinned = false;
+        ChanFiles.WriteJson(PathFor(root), f);
+    }
 }
 
 // 管理页面“添加/移除其他客户端”使用的持久化列表（保存在启动器目录 KuroBiliBackup\extras.json）
@@ -435,7 +522,7 @@ static class ChanFiles {
     }
     internal static byte[] HttpGetBytes(string url, int timeoutMs, CancellationToken ct) {
         var req = (HttpWebRequest)WebRequest.Create(url);
-        req.UserAgent = "KuroTwin/1.3 (Windows x64)";
+        req.UserAgent = "KuroTwin/1.4 (Windows x64)";
         req.Timeout = timeoutMs; req.ReadWriteTimeout = timeoutMs; req.AllowAutoRedirect = true;
         using (ct.Register(req.Abort))
         using (var resp = (HttpWebResponse)req.GetResponse())
@@ -551,7 +638,7 @@ static class ChanFiles {
                 }
                 string url = cdn + "/" + (baseUrl.Length > 0 ? baseUrl + "/" : "") + path;
                 var req = (HttpWebRequest)WebRequest.Create(url);
-                req.UserAgent = "KuroTwin/1.3 (Windows x64)";
+                req.UserAgent = "KuroTwin/1.4 (Windows x64)";
                 req.Timeout = 30000; req.ReadWriteTimeout = 60000; req.AllowAutoRedirect = true;
                 if (have > 0) req.AddRange(have);
                 using (ct.Register(req.Abort))
@@ -949,6 +1036,13 @@ static class ChannelSetup {
     internal static string PlanPath(string root) { return Path.Combine(ChannelsDir(root), "plan.json"); }
     internal static string GuardPath(string root) { return Path.Combine(BackupDir(root), GuardName + ".exe"); }
 
+    internal static string RunValueName(string root, bool adaptive) {
+        if (!adaptive) return GuardName;
+        try {
+            string tag = ChanFiles.Md5Bytes(Encoding.UTF8.GetBytes(Path.GetFullPath(root).TrimEnd('\\').ToLowerInvariant())).Substring(0, 10);
+            return GuardName + "_" + tag;
+        } catch { return GuardName + "_adaptive"; }
+    }
     internal static int StopGuard() {
         int closed = 0;
         foreach (var p in System.Diagnostics.Process.GetProcessesByName(GuardName)) {
@@ -956,9 +1050,26 @@ static class ChannelSetup {
         }
         return closed;
     }
-    internal static void RemoveAutostart() {
+    // 只结束属于指定启动器目录的守护，避免配置一个 B 服启动器时误伤另一个 B 服启动器的守护。
+    internal static int StopGuardFor(string guardExePath) {
+        int closed = 0;
+        string target = null;
+        try { target = Path.GetFullPath(guardExePath); } catch { return 0; }
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName(GuardName)) {
+            using (p) {
+                try {
+                    if (p.HasExited) continue;
+                    string path = null; try { path = p.MainModule.FileName; } catch { }
+                    if (path == null || !String.Equals(Path.GetFullPath(path), target, StringComparison.OrdinalIgnoreCase)) continue;
+                    p.Kill(); p.WaitForExit(3000); closed++;
+                } catch { }
+            }
+        }
+        return closed;
+    }
+    internal static void RemoveAutostart(string valueName) {
         try {
-            using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true)) if (k != null) k.DeleteValue(GuardName, false);
+            using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true)) if (k != null) k.DeleteValue(valueName, false);
         } catch { }
     }
     static void StartGuard(string root) {
@@ -968,17 +1079,17 @@ static class ChannelSetup {
             System.Diagnostics.Process.Start(psi);
         } catch { }
     }
-    static void InstallGuard(string root) {
+    static void InstallGuard(string root, string valueName) {
         string target = GuardPath(root);
         string current = Assembly.GetExecutingAssembly().Location;
+        StopGuardFor(target);
         Directory.CreateDirectory(BackupDir(root));
         if (!String.Equals(Path.GetFullPath(current), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase)) {
             try { File.Copy(current, target, true); } catch (IOException) { }
         }
         using (var k = Registry.CurrentUser.CreateSubKey(RunKey)) {
-            if (k != null) k.SetValue(GuardName, "\"" + target + "\" --guard");
+            if (k != null) k.SetValue(valueName, "\"" + target + "\" --guard");
         }
-        StopGuard();
         StartGuard(root);
     }
 
@@ -1023,7 +1134,40 @@ static class ChannelSetup {
         try { return Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar); } catch { return dir ?? ""; }
     }
 
-    // 助手应用配置后调用：建立组件仓库、预下载另一渠道组件、安装并启动守护
+    static bool IsBili(string ch) { return String.Equals(ch, ChanFiles.Bili, StringComparison.OrdinalIgnoreCase); }
+    static string ChannelLabel(string ch) { return IsBili(ch) ? "B 服" : "官服"; }
+
+    // 关闭共享包体入口时，把对应目录切回目标渠道（官方入口默认切回官服；单游戏 B 服启动器还原时切回 B 服）。
+    // 切换失败会保留组件仓库和状态，由守护或下次应用 / 还原继续完成，避免在目录里留下错误渠道却删掉仓库。
+    static bool RevertToChannel(GameState g, string target, ChannelRuntime rt, Action<string, long, long> progress, CancellationToken ct, List<string> notes, string label) {
+        if (g == null || String.IsNullOrEmpty(g.dir)) return true;
+        target = IsBili(target) ? ChanFiles.Bili : ChanFiles.Off;
+        try {
+            string installed = ChannelRuntime.InstalledVersion(g);
+            if (installed == null) { g.applied = null; return true; }
+            ChannelVariant tv;
+            if (g.paths == null || g.paths.Count == 0 || g.channels == null || !g.channels.TryGetValue(target, out tv) || tv == null) {
+                rt.RefreshClassification(g, installed, progress, ct);
+            }
+            string src = g.applied ?? ChannelRuntime.DetectSourceChannel(g);
+            if (!String.Equals(src, target, StringComparison.OrdinalIgnoreCase)) {
+                ChannelRuntime.Absorb(g, src);
+                rt.SyncChannel(g, target, progress, ct);
+                ChannelRuntime.Apply(g, target);
+                g.applied = target;
+                if (!String.IsNullOrEmpty(label)) notes.Add(label + "：已切回" + ChannelLabel(target) + "登录组件。");
+            } else {
+                g.applied = target;
+            }
+            return true;
+        } catch (OperationCanceledException) { throw; } catch (Exception ex) {
+            notes.Add((String.IsNullOrEmpty(label) ? "客户端" : label) + "：未能自动切回" + ChannelLabel(target) + "登录组件（" + ex.Message + "）；已保留组件仓库，稍后重新应用或还原即可继续。");
+            return false;
+        }
+    }
+
+    // 助手应用配置后调用：只为实际启用的 B 服入口建立组件仓库、预下载另一渠道组件并安装守护；
+    // 没有启用任何 B 服入口时自动清理旧仓库和守护，让启动器保持原版状态。
     internal static List<string> Apply(string root, Action<string, int> poster, CancellationToken ct) {
         var notes = new List<string>();
         ChanFiles.InitTls();
@@ -1033,6 +1177,7 @@ static class ChannelSetup {
         var cfg = LoadOrNewConfig(root);
         string configPath = ConfigPath(root);
         bool anyInstalled = false;
+        bool guardNeeded = false;
         var expectedKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Action<string, long, long> progress = (status, done, total) => {
             if (poster == null) return;
@@ -1040,9 +1185,29 @@ static class ChannelSetup {
             string text = total > 0 ? String.Format(CultureInfo.InvariantCulture, "{0}（{1:F0} / {2:F0} MB）", status, done / 1048576.0, total / 1048576.0) : status;
             poster(text, pct);
         };
+
+        // ---------------- 默认游戏入口（鸣潮 / 战双） ----------------
         foreach (var kv in plan.games ?? new Dictionary<string, PlanGame>()) {
             string key = kv.Key; var pg = kv.Value;
+            if (pg == null) continue;
+            GameState existing;
+            bool hasExisting = cfg.games.TryGetValue(key, out existing) && existing != null;
+            if (!pg.biliEnabled) {
+                if (hasExisting) {
+                    string keepChannel = IsBili(pg.baseChannel) ? ChanFiles.Bili : ChanFiles.Off;
+                    var rt = new ChannelRuntime(cfg, configPath);
+                    bool reverted;
+                    lock (cfg) {
+                        reverted = RevertToChannel(existing, keepChannel, rt, progress, ct, notes, pg.title ?? key);
+                        if (reverted) { existing.applied = keepChannel; rt.Save(); }
+                    }
+                    if (reverted) { ClearDir(existing.store); cfg.games.Remove(key); }
+                    else { expectedKeys.Add(key); guardNeeded = true; }
+                }
+                continue;
+            }
             expectedKeys.Add(key);
+            guardNeeded = true;
             GameState g;
             bool fresh = !cfg.games.TryGetValue(key, out g) || g == null || !String.Equals(g.dir, pg.dir, StringComparison.OrdinalIgnoreCase) || !String.Equals(g.exe, pg.exe, StringComparison.OrdinalIgnoreCase);
             if (fresh) {
@@ -1060,12 +1225,11 @@ static class ChannelSetup {
             anyInstalled = true;
             var runtime = new ChannelRuntime(cfg, configPath);
             try {
-                ChannelRuntime runtime2 = runtime;
                 lock (cfg) {
                     if (g.classifiedVersion != null && g.classifiedVersion.StartsWith("partial:", StringComparison.Ordinal)) g.nextRefreshTicks = 0;
                     bool partialFresh = g.classifiedVersion == "partial:" + installedVer && DateTime.UtcNow.Ticks < g.nextRefreshTicks;
                     if (!partialFresh && (g.paths == null || g.paths.Count == 0 || g.classifiedVersion != installedVer)) {
-                        runtime2.RefreshClassification(g, installedVer, progress, ct);
+                        runtime.RefreshClassification(g, installedVer, progress, ct);
                     }
                     if (g.paths == null || g.paths.Count == 0) throw new InvalidDataException("未能识别渠道差异文件。");
                     string src = ChannelRuntime.DetectSourceChannel(g);
@@ -1073,15 +1237,15 @@ static class ChannelSetup {
                     if (g.applied != src) { g.applied = null; }
                     ChannelRuntime.Absorb(g, src);
                     g.applied = src;
-                    runtime2.Save();
+                    runtime.Save();
                     string other = src == ChanFiles.Off ? ChanFiles.Bili : ChanFiles.Off;
-                    string label = src == ChanFiles.Bili ? "B 服" : "官服";
+                    string label = ChannelLabel(src);
                     string rvSrc = null, rvOther = null;
                     if (g.remoteVersion != null) { g.remoteVersion.TryGetValue(src, out rvSrc); g.remoteVersion.TryGetValue(other, out rvOther); }
                     if (rvSrc == installedVer) {
                         var v = g.channels[src];
                         if (!ChannelRuntime.StoreSizesMatch(g, src, v.files, true)) {
-                            runtime2.SyncChannel(g, src, progress, ct);
+                            runtime.SyncChannel(g, src, progress, ct);
                             ChannelRuntime.Apply(g, src);
                         } else {
                             v.version = installedVer;
@@ -1090,12 +1254,12 @@ static class ChannelSetup {
                     } else {
                         notes.Add(pg.title + "：检测到官网已有新版本，请先在启动器更新游戏；登录组件会在更新后自动同步。");
                     }
-                    runtime2.Save();
-                    string otherLabel = other == ChanFiles.Bili ? "B 服" : "官服";
+                    runtime.Save();
+                    string otherLabel = ChannelLabel(other);
                     if (rvOther == null || rvOther == installedVer) {
                         try {
-                            runtime2.SyncChannel(g, other, progress, ct);
-                            runtime2.Save();
+                            runtime.SyncChannel(g, other, progress, ct);
+                            runtime.Save();
                             notes.Add(pg.title + "：共享包体已就绪（当前 " + label + "，已备好 " + otherLabel + " 登录组件，约 " + StoreSizeText(g, other) + "）。");
                         } catch (OperationCanceledException) { throw; } catch (Exception ex) {
                             notes.Add(pg.title + "：共享包体已就绪，但 " + otherLabel + " 登录组件尚未准备好（" + ex.Message + "）；切换到该入口时会自动重试下载。");
@@ -1108,17 +1272,46 @@ static class ChannelSetup {
                 notes.Add(pg.title + "：共享包体初始化未完成（" + ex.Message + "）；守护会在切换到对应入口时重试。");
             }
         }
-        // 额外添加的客户端：同一游戏、同一目录的官服与 B 服组成一对入口，共用一个组件仓库并自动切服
+
+        // ---------------- 额外添加的客户端 ----------------
+        // 同一游戏、同一目录的官服与 B 服组成一对入口，共用一个组件仓库并自动切服；
+        // 只有官服入口的额外客户端使用独立目录，不需要组件仓库或守护。
         var extraItems = (plan.extras ?? new List<PlanExtra>()).Where(e => e != null && e.uid > 0 && !String.IsNullOrEmpty(e.dir) && !String.IsNullOrEmpty(e.channel) && !String.IsNullOrEmpty(e.game)).ToList();
         foreach (var grp in extraItems.GroupBy(e => (e.game ?? "") + "|" + NormDir(e.dir), StringComparer.OrdinalIgnoreCase)) {
             var entries = grp.ToList();
             var byChannel = new Dictionary<string, PlanExtra>(StringComparer.OrdinalIgnoreCase);
             foreach (var e in entries) if (!byChannel.ContainsKey(e.channel)) byChannel[e.channel] = e;
             var first = entries[0];
-            string key = "x" + entries.Min(e => e.uid);
-            expectedKeys.Add(key);
             PlanGame basePg;
             if (plan.games == null || !plan.games.TryGetValue(first.game ?? "", out basePg) || basePg == null) continue;
+            var groupChannels = new List<string>();
+            if (byChannel.ContainsKey(ChanFiles.Off)) groupChannels.Add(ChanFiles.Off);
+            if (byChannel.ContainsKey(ChanFiles.Bili)) groupChannels.Add(ChanFiles.Bili);
+            if (groupChannels.Count == 0) continue;
+            string names = String.Join(" / ", entries.Select(e => e.name).Where(n => !String.IsNullOrEmpty(n)).Distinct());
+            if (!groupChannels.Any(IsBili)) {
+                // 仅官服：如果之前与 B 服配过对，先确保目录切回官服并清理旧仓库。
+                string oldKey = null; GameState oldState = null;
+                foreach (var ck in cfg.games) {
+                    var cg = ck.Value;
+                    if (cg == null || !ck.Key.StartsWith("x", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (String.Equals(NormDir(cg.dir), NormDir(first.dir), StringComparison.OrdinalIgnoreCase) && String.Equals(cg.baseGame ?? first.game, first.game, StringComparison.OrdinalIgnoreCase)) { oldKey = ck.Key; oldState = cg; break; }
+                }
+                if (oldState != null) {
+                    var rt = new ChannelRuntime(cfg, configPath);
+                    bool reverted;
+                    lock (cfg) {
+                        reverted = RevertToChannel(oldState, ChanFiles.Off, rt, progress, ct, notes, names);
+                        if (reverted) { oldState.applied = ChanFiles.Off; rt.Save(); }
+                    }
+                    if (reverted) { ClearDir(oldState.store); cfg.games.Remove(oldKey); }
+                    else { expectedKeys.Add(oldKey); guardNeeded = true; }
+                }
+                continue;
+            }
+            string key = "x" + entries.Min(e => e.uid);
+            expectedKeys.Add(key);
+            guardNeeded = true;
             string exe = basePg.exe; string dir = first.dir;
             GameState g;
             bool fresh = !cfg.games.TryGetValue(key, out g) || g == null || !String.Equals(g.dir, dir, StringComparison.OrdinalIgnoreCase) || !String.Equals(g.exe, exe, StringComparison.OrdinalIgnoreCase);
@@ -1127,20 +1320,19 @@ static class ChannelSetup {
                 g = new GameState();
                 cfg.games[key] = g;
             }
-            string names = String.Join(" / ", entries.Select(e => e.name).Where(n => !String.IsNullOrEmpty(n)).Distinct());
             g.title = first.name; g.exe = exe; g.dir = dir; g.store = StoreDirFor(root, key, dir);
             g.packFile = basePg.packFile; g.baseGame = first.game;
             g.processNames = basePg.processNames ?? new List<string>();
             g.identities = new Dictionary<string, List<string>> { { ChanFiles.Off, new List<string>() }, { ChanFiles.Bili, new List<string>() } };
             g.gameIds = new Dictionary<string, List<string>> { { ChanFiles.Off, new List<string>() }, { ChanFiles.Bili, new List<string>() } };
             foreach (var e in entries) {
-                g.identities[e.channel].Add(e.identity);
-                g.gameIds[e.channel].Add(e.gameId);
+                if (g.identities.ContainsKey(e.channel)) g.identities[e.channel].Add(e.identity);
+                if (g.gameIds.ContainsKey(e.channel)) g.gameIds[e.channel].Add(e.gameId);
+                g.identities[ChanFiles.Off] = g.identities[ChanFiles.Off] ?? new List<string>();
+                g.identities[ChanFiles.Bili] = g.identities[ChanFiles.Bili] ?? new List<string>();
+                g.gameIds[ChanFiles.Off] = g.gameIds[ChanFiles.Off] ?? new List<string>();
+                g.gameIds[ChanFiles.Bili] = g.gameIds[ChanFiles.Bili] ?? new List<string>();
             }
-            var groupChannels = new List<string>();
-            if (byChannel.ContainsKey(ChanFiles.Off)) groupChannels.Add(ChanFiles.Off);
-            if (byChannel.ContainsKey(ChanFiles.Bili)) groupChannels.Add(ChanFiles.Bili);
-            if (groupChannels.Count == 0) continue;
             g.configUrl = basePg.configUrl; g.backupUrl = basePg.backupUrl; g.legacyDirs = new List<string>();
             if (g.channels == null) g.channels = new Dictionary<string, ChannelVariant>();
             if (g.paths == null) g.paths = new List<string>();
@@ -1190,7 +1382,7 @@ static class ChannelSetup {
                     }
                     foreach (var ch2 in groupChannels.Where(c => !String.Equals(c, primary, StringComparison.OrdinalIgnoreCase))) {
                         string rv2 = null; if (g.remoteVersion != null) g.remoteVersion.TryGetValue(ch2, out rv2);
-                        string label2 = ch2 == ChanFiles.Bili ? "B 服" : "官服";
+                        string label2 = ChannelLabel(ch2);
                         if (rv2 == localVer && rvPrimary == localVer) {
                             try {
                                 runtime.SyncChannel(g, ch2, progress, ct);
@@ -1205,7 +1397,7 @@ static class ChannelSetup {
                         }
                     }
                     if (allReady) {
-                        string labels = String.Join(" / ", groupChannels.Select(c => c == ChanFiles.Bili ? "B 服" : "官服"));
+                        string labels = String.Join(" / ", groupChannels.Select(ChannelLabel));
                         notes.Add("额外客户端已就绪：" + names + "（" + labels + (groupChannels.Count > 1 ? "，共用独立目录并自动切服" : "，独立画面设置目录") + "）。");
                     }
                 }
@@ -1213,22 +1405,51 @@ static class ChannelSetup {
                 notes.Add(names + "：额外客户端初始化未完成（" + ex.Message + "）；守护会在选中该入口时重试。");
             }
         }
-        lock (cfg) {
-            // 清理已不在计划中的游戏（包括移除的额外客户端）
-            foreach (var key in cfg.games.Keys.Where(k => !expectedKeys.Contains(k)).ToList()) {
-                ClearDir(cfg.games[key].store); cfg.games.Remove(key);
+
+        // ---------------- 清理已移除的入口 ----------------
+        var staleKeys = cfg.games.Keys.Where(k => !expectedKeys.Contains(k)).ToList();
+        foreach (var key in staleKeys) {
+            GameState g = cfg.games[key];
+            if (g == null) { cfg.games.Remove(key); continue; }
+            bool claimed = false;
+            if (!String.IsNullOrEmpty(g.dir)) {
+                foreach (var ek in expectedKeys) {
+                    GameState eg;
+                    if (cfg.games.TryGetValue(ek, out eg) && eg != null && eg != g && String.Equals(NormDir(eg.dir), NormDir(g.dir), StringComparison.OrdinalIgnoreCase)) { claimed = true; break; }
+                }
             }
-            ChanFiles.WriteJson(configPath, cfg);
-        }
-        InstallGuard(root);
-        // 旧目录提示
-        foreach (var kv in plan.games ?? new Dictionary<string, PlanGame>()) {
-            var pg = kv.Value;
-            if (pg.legacyDirs != null) foreach (var d in pg.legacyDirs) {
-                if (Directory.Exists(d)) notes.Add("旧目录可在确认游戏正常后手动删除：" + d);
+            bool keepStore = false;
+            if (!claimed && !String.IsNullOrEmpty(g.dir)) {
+                var rt = new ChannelRuntime(cfg, configPath);
+                lock (cfg) {
+                    bool reverted = RevertToChannel(g, ChanFiles.Off, rt, progress, ct, notes, g.title ?? key);
+                    if (!reverted) keepStore = true;
+                }
             }
+            if (!keepStore) ClearDir(g.store);
+            cfg.games.Remove(key);
         }
-        if (!anyInstalled) notes.Add("尚未检测到完整游戏客户端；在启动器里下载完成后，守护会自动准备两个渠道的登录组件。");
+        lock (cfg) ChanFiles.WriteJson(configPath, cfg);
+
+        bool adaptivePlan = plan.adaptive;
+        string runValue = RunValueName(root, adaptivePlan);
+        if (guardNeeded) {
+            InstallGuard(root, runValue);
+            // 旧目录提示
+            foreach (var kv in plan.games ?? new Dictionary<string, PlanGame>()) {
+                var pg = kv.Value;
+                if (pg != null && pg.legacyDirs != null) foreach (var d in pg.legacyDirs) {
+                    if (Directory.Exists(d)) notes.Add("旧目录可在确认游戏正常后手动删除：" + d);
+                }
+            }
+            if (!anyInstalled) notes.Add("尚未检测到完整游戏客户端；在启动器里下载完成后，守护会自动准备对应渠道的登录组件。");
+        } else {
+            StopGuardFor(GuardPath(root)); RemoveAutostart(runValue);
+            try { if (File.Exists(GuardPath(root))) File.Delete(GuardPath(root)); } catch { }
+            try { if (Directory.Exists(ChannelsDir(root))) Directory.Delete(ChannelsDir(root), true); } catch { }
+            if (adaptivePlan) notes.Add("未添加官服切换入口；已还原 " + (plan.games != null ? String.Join("、", plan.games.Values.Where(x => x != null).Select(x => x.title)) : "B 服") + " 启动器原样。");
+            else notes.Add("未添加 B 服入口；无需后台切服守护，已保持启动器官方原样（额外客户端的官服入口除外）。");
+        }
         return notes;
     }
 
@@ -1241,11 +1462,13 @@ static class ChannelSetup {
         } catch { return "?"; }
     }
 
-    // 还原原版前调用：停止守护、把游戏目录切回官服、清理组件仓库与自启动
-    internal static List<string> Restore(string root, Action<string, int> poster, CancellationToken ct) {
+    // 还原原版前调用：停止该启动器的守护、把游戏目录切回原版默认渠道（官方启动器为官服，B 服单启动器为 B 服）、清理组件仓库与自启动
+    internal static List<string> Restore(string root, Action<string, int> poster, CancellationToken ct, string targetChannel = ChanFiles.Off, bool adaptive = false) {
         var notes = new List<string>();
-        StopGuard();
-        RemoveAutostart();
+        targetChannel = IsBili(targetChannel) ? ChanFiles.Bili : ChanFiles.Off;
+        string targetLabel = ChannelLabel(targetChannel);
+        StopGuardFor(GuardPath(root));
+        RemoveAutostart(RunValueName(root, adaptive));
         ChanFiles.InitTls();
         string configPath = ConfigPath(root);
         bool ok = true;
@@ -1268,14 +1491,15 @@ static class ChannelSetup {
                     if (kv.Key.StartsWith("x", StringComparison.OrdinalIgnoreCase)) continue;
                     try {
                         if (ChannelRuntime.InstalledVersion(g) == null) { g.applied = null; continue; }
-                        if (g.applied != null && g.applied != ChanFiles.Off) {
-                            ChannelRuntime.Absorb(g, g.applied);
-                            runtime.SyncChannel(g, ChanFiles.Off, progress, ct);
-                            ChannelRuntime.Apply(g, ChanFiles.Off);
+                        string src = g.applied ?? ChannelRuntime.DetectSourceChannel(g);
+                        if (!String.Equals(src, targetChannel, StringComparison.OrdinalIgnoreCase)) {
+                            ChannelRuntime.Absorb(g, src);
+                            runtime.SyncChannel(g, targetChannel, progress, ct);
+                            ChannelRuntime.Apply(g, targetChannel);
                         }
-                        g.applied = ChanFiles.Off;
+                        g.applied = targetChannel;
                     } catch (OperationCanceledException) { throw; } catch (Exception ex) {
-                        ok = false; notes.Add((g.title ?? kv.Key) + " 未能自动切回官服登录组件：" + ex.Message + "；组件仓库已保留，可稍后重试还原。");
+                        ok = false; notes.Add((g.title ?? kv.Key) + " 未能自动切回" + targetLabel + "登录组件：" + ex.Message + "；组件仓库已保留，可稍后重试还原。");
                     }
                 }
                 if (ok) ChanFiles.WriteJson(configPath, cfg);

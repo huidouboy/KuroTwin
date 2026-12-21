@@ -5,6 +5,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -34,7 +35,14 @@ static class Guard {
         string configPath = Path.Combine(exeDir, "channels", "config.json");
         for (int i = 0; i < args.Length - 1; i++) if (args[i] == "--config") configPath = args[i + 1];
         bool created;
-        using (var mutex = new Mutex(true, @"Local\KuroTwinGuard", out created)) {
+        string mutexName = @"Local\KuroTwinGuard";
+        try {
+            using (var md5 = MD5.Create()) {
+                byte[] h = md5.ComputeHash(Encoding.UTF8.GetBytes(Path.GetFullPath(configPath).ToLowerInvariant()));
+                mutexName = @"Local\KuroTwinGuard_" + BitConverter.ToString(h, 0, 6).Replace("-", "");
+            }
+        } catch { }
+        using (var mutex = new Mutex(true, mutexName, out created)) {
             if (!created) return 0;
             ChannelConfig cfg = null;
             try { if (File.Exists(configPath)) cfg = ChanFiles.ReadJson<ChannelConfig>(configPath); } catch { cfg = null; }
@@ -54,19 +62,20 @@ sealed class GuardProgressForm : Form {
     readonly Label label;
     readonly ProgressBar bar;
     public GuardProgressForm() {
-        Text = "库洛双栖";
+        Text = "库洛双栖 · 正在准备登录组件";
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false; MinimizeBox = false;
         ShowInTaskbar = false;
         TopMost = true;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(470, 112);
-        BackColor = Color.FromArgb(17, 24, 33);
+        ClientSize = new Size(500, 140);
+        BackColor = Color.FromArgb(11, 19, 28);
         ForeColor = Color.FromArgb(235, 244, 250);
         Font = new Font("Microsoft YaHei UI", 10f, FontStyle.Regular);
-        label = new Label { AutoSize = false, Left = 20, Top = 16, Width = 430, Height = 44, Text = "正在切换渠道…", ForeColor = Color.FromArgb(225, 238, 246) };
-        bar = new ProgressBar { Left = 20, Top = 68, Width = 430, Height = 18, Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 26 };
-        Controls.Add(label); Controls.Add(bar);
+        label = new Label { AutoSize = false, Left = 22, Top = 18, Width = 456, Height = 42, Text = "正在准备登录组件…", ForeColor = Color.FromArgb(238, 246, 251), Font = new Font("Microsoft YaHei UI", 10.5f, FontStyle.Bold) };
+        bar = new ProgressBar { Left = 22, Top = 66, Width = 456, Height = 16, Style = ProgressBarStyle.Marquee, MarqueeAnimationSpeed = 26 };
+        var hint = new Label { AutoSize = false, Left = 22, Top = 98, Width = 456, Height = 24, Text = "完成后即可在库洛启动器中正常进入游戏，无需手动操作。", ForeColor = Color.FromArgb(136, 164, 184), Font = new Font("Microsoft YaHei UI", 8.5f, FontStyle.Regular) };
+        Controls.Add(label); Controls.Add(bar); Controls.Add(hint);
         try {
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("launcher.ico"))
                 if (s != null) Icon = new Icon(s);
@@ -119,7 +128,7 @@ sealed class GuardContext : ApplicationContext {
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("launcher.ico")) if (s != null) icon = new Icon(s);
         } catch { }
         if (icon == null) { try { icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { } }
-        notify = new NotifyIcon { Icon = icon ?? SystemIcons.Application, Text = "库洛双栖 · 切服守护", ContextMenuStrip = menu, Visible = true };
+        notify = new NotifyIcon { Icon = icon ?? SystemIcons.Application, Text = "库洛双栖 · 切服守护（按需添加 B 服）", ContextMenuStrip = menu, Visible = true };
         notify.DoubleClick += (s, e) => OpenLauncher();
         timer = new System.Windows.Forms.Timer { Interval = 200 };
         timer.Tick += OnTick;

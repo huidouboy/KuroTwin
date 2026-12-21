@@ -19,7 +19,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw '打包失败，请检查 Python 版本及输入文件。' }
     $compilerArgs = @(
         '/nologo', '/platform:x64', '/target:winexe', '/optimize+', '/codepage:65001',
-        '/out:build\KuroTwin.exe', '/win32icon:build\launcher.ico',
+        '/out:build\KuroTwin.exe', '/win32icon:build\launcher.ico', '/win32manifest:src\app.manifest',
         '/resource:build\payload.zip,payload.zip', '/resource:src\Window.xaml,Window.xaml',
         '/resource:build\launcher.ico,launcher.ico',
         '/resource:src\baseline.json,baseline.json',

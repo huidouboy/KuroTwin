@@ -21,7 +21,7 @@ static class Official {
     var address="https://download.kurogames.com/"+channel+"/official/cn/zh-Hans/pc_app.json?_t="+(DateTime.UtcNow.Ticks-new DateTime(1970,1,1).Ticks)/TimeSpan.TicksPerMinute;
     var req=(HttpWebRequest)WebRequest.Create(address);
     req.Timeout=14000;req.ReadWriteTimeout=12000;req.AllowAutoRedirect=false;
-    req.UserAgent="KuroDual/1.0 (Windows x64)";
+    req.UserAgent="KuroTwin/1.4 (Windows x64)";
     var links=new List<Uri>();
     using(var resp=(HttpWebResponse)req.GetResponse())
     using(var r=new StreamReader(resp.GetResponseStream())){
@@ -51,7 +51,7 @@ static class Official {
        token.ThrowIfCancellationRequested();
        try {
          var req=(HttpWebRequest)WebRequest.Create(url);
-         req.AllowAutoRedirect=false;req.Timeout=22000;req.ReadWriteTimeout=30000;req.UserAgent="KuroDual/1.0 (Windows x64)";
+         req.AllowAutoRedirect=false;req.Timeout=22000;req.ReadWriteTimeout=30000;req.UserAgent="KuroTwin/1.4 (Windows x64)";
          using(token.Register(req.Abort))
          using(var resp=(HttpWebResponse)req.GetResponse())
          using(var src=resp.GetResponseStream())

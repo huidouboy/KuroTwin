@@ -15,10 +15,11 @@ using Microsoft.Win32;
 using System.Net;
 using System.Threading.Tasks;
 
-[assembly:AssemblyTitle("双服助手")]
-[assembly:AssemblyDescription("鸣潮、战双官服及 B 服共享包体、多客户端助手（非官方）")]
-[assembly:AssemblyVersion("1.3.0.0")]
-[assembly:AssemblyFileVersion("1.3.0.0")]
+[assembly:AssemblyTitle("库洛双栖 KuroTwin")]
+[assembly:AssemblyDescription("鸣潮、战双官服及按需添加 B 服入口的共享包体助手（非官方）")]
+[assembly:AssemblyVersion("1.4.0.0")]
+[assembly:AssemblyFileVersion("1.4.0.0")]
+[assembly:AssemblyInformationalVersion("1.4.0")]
 
 static class Trust {
  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
@@ -63,10 +64,24 @@ static class Trust {
 }
 sealed class Busy : Exception {public Busy():base("请退出鸣潮和战双，并右键系统托盘中的库洛游戏图标选择退出。退出后再继续。"){}}
 sealed class Access : Exception {public Access():base("当前账户无法写入安装目录。可用管理员权限重试。"){}}
+// 独立发现的游戏客户端（官方启动器之外先下载的 B 服客户端，或独立渠道启动器里的客户端）。
+sealed class FoundClient {
+ public string game {get;set;}          // ww / pgr
+ public string channel {get;set;}       // official / bilibili
+ public string dir {get;set;}           // 包含游戏 exe 与 launcherDownloadConfig.json 的游戏目录
+ public string exePath {get;set;}
+ public string version {get;set;}
+ public bool installed {get;set;}
+ public string launcherPath {get;set;}  // 可选的独立渠道启动器 launcher.exe
+ public string launcherRoot {get;set;}  // 独立渠道启动器根目录（B 服单游戏启动器）
+ public string launcherVersion {get;set;}
+ public bool isStandalone {get;set;}
+}
 sealed class Inventory {
  internal readonly Dictionary<string,string> roots=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
  internal readonly List<string> platforms=new List<string>();
  internal readonly List<string> suspect=new List<string>();
+ internal readonly List<FoundClient> clients=new List<FoundClient>();
  internal static string Launcher(string root){return Path.Combine(root,"launcher.exe");}
  internal static string Version(string root){return FileVersionInfo.GetVersionInfo(Launcher(root)).FileVersion;}
  internal static string Config(string root,string ver){return Path.Combine(root,ver,"Assets","KRApp.conf");}
@@ -89,7 +104,11 @@ sealed class Inventory {
         root=root.TrimEnd('\\');
         if(roots.ContainsKey(root)||!Directory.Exists(root))return;
         if(!File.Exists(Launcher(root))){
-            if(File.Exists(Path.Combine(root,"kr_game_cache","kr_game_temp.bin"))||File.Exists(Path.Combine(root,"Wuthering Waves.exe"))||File.Exists(Path.Combine(root,"Wuthering Waves Game","Wuthering Waves.exe"))||File.Exists(Path.Combine(root,"PGR.exe"))||File.Exists(Path.Combine(root,"Punishing Gray Raven Game","PGR.exe")))roots[root]="";
+            bool hasGame=File.Exists(Path.Combine(root,"kr_game_cache","kr_game_temp.bin"));
+            if(!hasGame) foreach(var sub in new[]{"Wuthering Waves.exe","Wuthering Waves Game\\Wuthering Waves.exe","Wuthering Waves bilibili Game\\Wuthering Waves.exe","PGR.exe","Punishing Gray Raven Game\\PGR.exe","Punishing Gray Raven bilibili Game\\PGR.exe"}){
+                if(File.Exists(Path.Combine(root,sub))){hasGame=true;break;}
+            }
+            if(hasGame)roots[root]="";
             return;
         }
         string ver=Version(root);
@@ -101,7 +120,9 @@ sealed class Inventory {
           var c=ReadConfig(root,ver);
           if(!c.ContainsKey("launcherIdentity"))return;
           if((string)c["launcherIdentity"]=="Platform") {
-              if(Convert.ToString(c["appId"])=="10003")platforms.Add(root);else suspect.Add(root);
+              string app=Convert.ToString(c["appId"]);
+              if(app=="10003")platforms.Add(root);
+              else if(app!="10004"&&app!="10011")suspect.Add(root); // 独立 B 服启动器由自适应流程处理
           }
           roots[root]=ver;
         } catch {if(FileVersionInfo.GetVersionInfo(Launcher(root)).ProductName=="库洛游戏")suspect.Add(root);}
@@ -117,7 +138,7 @@ sealed class Inventory {
          using(var h=RegistryKey.OpenBaseKey(hive,view))
          using(var all=h.OpenSubKey(group)){
           if(all==null)continue;
-          foreach(string k in all.GetSubKeyNames())if(Regex.IsMatch(k,"KRInstall|KuroGame|Wuthering|Punishing|Haru|Aki|鸣潮|库洛|战双",RegexOptions.IgnoreCase))
+          foreach(string k in all.GetSubKeyNames())if(Regex.IsMatch(k,"KRInstall|KuroGame|Wuthering|Punishing|Haru|Aki|鸣潮|库洛|战双|bilibili|B服",RegexOptions.IgnoreCase))
            using(var sub=all.OpenSubKey(k))if(sub!=null)foreach(var key in new[]{"InstallPath","LauncherPath","SingleLauncherInstallPath","PlatformLauncherInstallPath","InstallLocation","DisplayIcon"})Add(sub.GetValue(key) as string);
          }
         }catch{}
@@ -131,20 +152,110 @@ sealed class Inventory {
         string root=Environment.GetFolderPath(item);
         if(!Directory.Exists(root))continue;
         try{foreach(var f in Directory.EnumerateFiles(root,"*.lnk",item.ToString().Contains("StartMenu")?SearchOption.AllDirectories:SearchOption.TopDirectoryOnly)){
-           if(!Regex.IsMatch(Path.GetFileName(f),"库洛|战双|鸣潮|Wuthering Waves|Punishing Gray Raven|Kuro",RegexOptions.IgnoreCase))continue;
+           if(!Regex.IsMatch(Path.GetFileName(f),"库洛|战双|鸣潮|Wuthering Waves|Punishing Gray Raven|Kuro|bilibili|B服",RegexOptions.IgnoreCase))continue;
            try{dynamic sc=com.CreateShortcut(f);Add((string)sc.TargetPath);Marshal.ReleaseComObject(sc);}catch{}
         }}catch{}
     }
     Marshal.ReleaseComObject(com);
    }catch{}
  }
+ static string NormPath(string p){try{return Path.GetFullPath(p).TrimEnd('\\');}catch{return (p??"").TrimEnd('\\');}}
+ static FoundClient ReadClientDir(string full,string game,string exePath,string cfgPath){
+   try{
+     var o=ChanFiles.ReadMap(cfgPath);if(o==null)return null;
+     string appId=ChanFiles.S(o,"appId");
+     string channel=null;
+     if(game=="ww")channel=appId=="10004"?ChanFiles.Bili:appId=="10003"?ChanFiles.Off:null;
+     else channel=appId=="10011"?ChanFiles.Bili:appId=="10012"?ChanFiles.Off:null;
+     if(channel==null){
+       string folder=Path.GetFileName(full)??"";
+       if(folder.IndexOf("bilibili",StringComparison.OrdinalIgnoreCase)>=0)channel=ChanFiles.Bili;
+       else if(appId=="10003"||appId=="10012")channel=ChanFiles.Off;
+       else return null;
+     }
+     var item=new FoundClient{game=game,channel=channel,dir=full,exePath=exePath};
+     if(!String.IsNullOrEmpty(ChanFiles.S(o,"state")))return item; // 仍在下载中，保留记录但不视为已安装
+     var vers=new List<string>();
+     var bundles=ChanFiles.Map(o.ContainsKey("bundles")?o["bundles"]:null);
+     if(bundles!=null)foreach(var kv in bundles){
+       var b=ChanFiles.Map(kv.Value);if(b==null)continue;
+       string ver=ChanFiles.S(b,"version"),st=ChanFiles.S(b,"state");
+       if(!String.IsNullOrEmpty(ver)&&String.IsNullOrEmpty(st))vers.Add(ver);
+     }
+     if(vers.Count==0){string top=ChanFiles.S(o,"version");if(!String.IsNullOrEmpty(top))vers.Add(top);}
+     string packVer=null;
+     string pf=Path.Combine(full,"launcherDownloadConfig",game=="ww"?"common.json":"default.json");
+     if(File.Exists(pf)){try{packVer=ChanFiles.S(ChanFiles.ReadMap(pf),"version");}catch{}}
+     if(vers.Count==0&&String.IsNullOrEmpty(packVer))return item;
+     string best=vers.OrderByDescending(x=>ChanFiles.VersionKey(x)).FirstOrDefault();
+     string version=(!String.IsNullOrEmpty(packVer)&&(vers.Count==0||vers.Contains(packVer)))?packVer:(!String.IsNullOrEmpty(best)?best:packVer);
+     if(!String.IsNullOrEmpty(version)){item.version=version;item.installed=true;}
+     return item;
+   }catch{return null;}
+ }
+ static void AddFoundClient(Dictionary<string,FoundClient> found,FoundClient item){
+   string key=item.dir+"|"+item.game;
+   FoundClient old;
+   if(found.TryGetValue(key,out old)){
+     if(String.IsNullOrEmpty(old.launcherPath)&&!String.IsNullOrEmpty(item.launcherPath)){old.launcherPath=item.launcherPath;old.launcherRoot=item.launcherRoot;old.launcherVersion=item.launcherVersion;}
+     if(!old.installed&&item.installed){old.installed=true;old.version=item.version;old.channel=item.channel;old.exePath=item.exePath;}
+   }else found[key]=item;
+ }
+ static void ProbeGameDir(string full,string launcherPath,string launcherRoot,string launcherVersion,Dictionary<string,FoundClient> found){
+   foreach(var spec in new[]{new[]{"ww","Wuthering Waves.exe"},new[]{"pgr","PGR.exe"}}){
+     string exePath=Path.Combine(full,spec[1]),cfgPath=Path.Combine(full,"launcherDownloadConfig.json");
+     if(!File.Exists(exePath)||!File.Exists(cfgPath))continue;
+     var item=ReadClientDir(full,spec[0],exePath,cfgPath);
+     if(item==null)continue;
+     item.isStandalone=true;item.launcherPath=launcherPath;item.launcherRoot=launcherRoot;item.launcherVersion=launcherVersion;AddFoundClient(found,item);
+   }
+ }
+ void ProbeChildren(string baseDir,int level,int maxLevel,string launcherPath,string launcherRoot,string launcherVersion,Dictionary<string,FoundClient> found){
+   if(level>maxLevel)return;
+   try{
+     foreach(var d in Directory.EnumerateDirectories(baseDir)){
+       string name=Path.GetFileName(d);
+       if(String.IsNullOrEmpty(name)||name.StartsWith(".")||name.StartsWith("$")||String.Equals(name,"KuroBiliBackup",StringComparison.OrdinalIgnoreCase)||String.Equals(name,"kr_game_cache",StringComparison.OrdinalIgnoreCase))continue;
+       string full=NormPath(d);
+       ProbeGameDir(full,launcherPath,launcherRoot,launcherVersion,found);
+       if(level<maxLevel)ProbeChildren(full,level+1,maxLevel,launcherPath,launcherRoot,launcherVersion,found);
+     }
+   }catch{}
+ }
+ void DiscoverClients(){
+   var found=new Dictionary<string,FoundClient>(StringComparer.OrdinalIgnoreCase);
+   var platformSet=new HashSet<string>(platforms.Select(NormPath),StringComparer.OrdinalIgnoreCase);
+   foreach(var root in roots.Keys.ToList()){
+     string full=NormPath(root);
+     if(String.IsNullOrEmpty(full)||platformSet.Contains(full))continue;
+     bool hasLauncher=File.Exists(Launcher(full));
+     string lp=hasLauncher?Launcher(full):null;
+     string lv=hasLauncher&&roots.ContainsKey(full)?roots[full]:null;
+     // 先检查目录本身是否就是游戏客户端目录，再有限度地检查子目录（独立 B 服启动器 / 下载器目录结构）。
+     ProbeGameDir(full,lp,lp==null?null:full,lv,found);
+     ProbeChildren(full,1,hasLauncher?2:1,lp,lp==null?null:full,lv,found);
+   }
+   clients.Clear();
+   foreach(var c in found.Values.OrderBy(c=>c.game).ThenBy(c=>c.channel).ThenByDescending(c=>ChanFiles.VersionKey(c.version)))clients.Add(c);
+ }
+ internal FoundClient BestStandalone(string game,string channel){
+   return clients.Where(c=>c.isStandalone&&c.installed&&c.game==game&&c.channel==channel).OrderByDescending(c=>ChanFiles.VersionKey(c.version)).FirstOrDefault();
+ }
+ internal List<FoundClient> InstalledStandalone(){
+   return clients.Where(c=>c.isStandalone&&c.installed).ToList();
+ }
  internal static Inventory Scan(string preferred){
     var result=new Inventory();
     result.Add(preferred);
     result.RegistryPaths();result.Links();
     foreach(var disk in DriveInfo.GetDrives())if(disk.DriveType==DriveType.Fixed&&disk.IsReady)
-     foreach(var d in new[]{"","Program Files","Games"})foreach(var folder in new[]{"KuroGames Launcher","Wuthering Waves","Wuthering Waves bilibili","Wuthering Waves Bilibili","Wuthering Waves bilibili Game","Punishing Gray Raven bilibili","Punishing Gray Raven"})
+     foreach(var d in new[]{"","Program Files","Program Files (x86)","Games"})foreach(var folder in new[]{
+       "KuroGames Launcher","KuroGames Launcher Bilibili","KuroGames Bilibili",
+       "Wuthering Waves","Wuthering Waves Game","Wuthering Waves bilibili","Wuthering Waves Bilibili","Wuthering Waves bilibili Game","Wuthering Waves Bilibili Game",
+       "Punishing Gray Raven","Punishing Gray Raven Game","Punishing Gray Raven bilibili","Punishing Gray Raven Bilibili","Punishing Gray Raven bilibili Game","Punishing Gray Raven Bilibili Game"
+     })
       result.Add(Path.Combine(disk.Name,d,folder));
+    result.DiscoverClients();
     return result;
  }
  internal static bool Running(string root){
@@ -153,12 +264,11 @@ sealed class Inventory {
     return false;
  }
 }
-
 // 自动关闭阻挡助手继续运行的进程：切服守护、库洛启动器（含托盘）以及正在运行的游戏
 static class Blocker {
  internal static List<string> AutoClose(string root) {
     var closed=new List<string>();
-    try{ if(ChannelSetup.StopGuard()>0) closed.Add("切服守护"); }catch{}
+    try{ if(ChannelSetup.StopGuardFor(ChannelSetup.GuardPath(root))>0) closed.Add("切服守护"); }catch{}
     string rootFull=null, launcherExe=null;
     try{ rootFull=Path.GetFullPath(root).TrimEnd('\\')+Path.DirectorySeparatorChar; launcherExe=Path.GetFullPath(Inventory.Launcher(root)); }catch{}
     // 启动器相关进程（只结束属于当前启动器目录的进程）
@@ -211,10 +321,14 @@ sealed class Scratch : IDisposable {
   }
 }
 static class Engine {
- internal static string Run(Inventory catalog,string root,string mode,string manual) {
+ internal static string Run(Inventory catalog,string root,string mode,string manual,FeaturesFile features=null,string wwDir=null,string pgrDir=null,string adaptiveGame=null,bool adaptiveOfficial=false) {
     var exe=Inventory.Launcher(root);
-    if(!catalog.platforms.Contains(root,StringComparer.OrdinalIgnoreCase))throw new InvalidDataException("请选择国服库洛统一启动器的 launcher.exe。");
-    Trust.Verify(exe,false);
+    if(adaptiveGame==null){
+        if(!catalog.platforms.Contains(root,StringComparer.OrdinalIgnoreCase))throw new InvalidDataException("请选择国服库洛统一启动器的 launcher.exe。");
+        Trust.Verify(exe,false);
+    }else{
+        if(!catalog.roots.ContainsKey(root)||!File.Exists(exe))throw new InvalidDataException("未找到对应的 B 服启动器。");
+    }
     var version=catalog.roots[root];
     if(Inventory.Version(root)!=version)throw new IOException("启动器刚刚更新，请重新检测。");
     using(var d=new Scratch()){
@@ -229,7 +343,7 @@ static class Engine {
         };
         using(var process=Process.Start(pi)){
           var errors=process.StandardError.ReadToEndAsync();
-          string request=Inventory.Json().Serialize(new{versions=catalog.roots,root=root,mode=mode,manual=manual});
+          string request=Inventory.Json().Serialize(new{versions=catalog.roots,root=root,mode=mode,manual=manual,features=new{wwBili=features!=null&&features.wwBili,pgrBili=features!=null&&features.pgrBili,wwOfficial=features==null?true:(features.wwOfficial??true),pgrOfficial=features==null?true:(features.pgrOfficial??true)},overrides=new{ww=wwDir,pgr=pgrDir},adaptive=new{game=adaptiveGame,addOfficial=adaptiveOfficial,gameDir=adaptiveGame=="ww"?wwDir:adaptiveGame=="pgr"?pgrDir:null}});
           Action<string> send=value=>{byte[] data=Encoding.UTF8.GetBytes(value+"\n");process.StandardInput.BaseStream.Write(data,0,data.Length);process.StandardInput.BaseStream.Flush();};
           send(request);
           var notes=new List<string>();bool busy=false,access=false;
