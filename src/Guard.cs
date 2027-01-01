@@ -66,7 +66,7 @@ sealed class GuardProgressForm : Form {
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false; MinimizeBox = false;
         ShowInTaskbar = false;
-        TopMost = true;
+        TopMost = false;
         StartPosition = FormStartPosition.CenterScreen;
         ClientSize = new Size(500, 140);
         BackColor = Color.FromArgb(11, 19, 28);
@@ -107,7 +107,15 @@ sealed class GuardContext : ApplicationContext {
     string workGame, workTarget;
     DateTime workStartUtc;
     bool warnedRunning;
+    bool progressDismissed;
     readonly Dictionary<string, DateTime> retryAfter = new Dictionary<string, DateTime>();
+    readonly Dictionary<string, int> failures = new Dictionary<string, int>();
+    string stateStamp;
+    Dictionary<string, string> desiredCache;
+    sealed class InstalledCache { public string version; public DateTime nextCheck; }
+    sealed class SettledCache { public string target, installed; public bool settled; public DateTime nextCheck; }
+    readonly Dictionary<string, InstalledCache> installedCache = new Dictionary<string, InstalledCache>();
+    readonly Dictionary<string, SettledCache> settledCache = new Dictionary<string, SettledCache>();
     readonly object progressLock = new object();
     DateTime lastProgressPost = DateTime.MinValue;
     string lastStatus;
@@ -120,7 +128,7 @@ sealed class GuardContext : ApplicationContext {
         ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         var menu = new ContextMenuStrip();
         menu.Items.Add("打开库洛游戏", null, (s, e) => OpenLauncher());
-        menu.Items.Add("立即同步当前入口", null, (s, e) => { retryAfter.Clear(); OnTick(null, EventArgs.Empty); });
+        menu.Items.Add("立即同步当前入口", null, (s, e) => { retryAfter.Clear(); failures.Clear(); stateStamp = null; desiredCache = null; ClearCheckCaches(); OnTick(null, EventArgs.Empty); });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("退出切服守护（还原原版前请用助手还原）", null, (s, e) => ExitGuard());
         Icon icon = null;
@@ -130,7 +138,7 @@ sealed class GuardContext : ApplicationContext {
         if (icon == null) { try { icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { } }
         notify = new NotifyIcon { Icon = icon ?? SystemIcons.Application, Text = "库洛双栖 · 切服守护（按需添加 B 服）", ContextMenuStrip = menu, Visible = true };
         notify.DoubleClick += (s, e) => OpenLauncher();
-        timer = new System.Windows.Forms.Timer { Interval = 200 };
+        timer = new System.Windows.Forms.Timer { Interval = 1000 };
         timer.Tick += OnTick;
         timer.Start();
         Guard.Log(configPath, "守护已启动，监听 " + cfg.statePath);
@@ -158,7 +166,10 @@ sealed class GuardContext : ApplicationContext {
 
     Dictionary<string, string> ReadDesired() {
         try {
-            if (!File.Exists(cfg.statePath)) return null;
+            var info = new FileInfo(cfg.statePath);
+            if (!info.Exists) return null;
+            string stamp = info.LastWriteTimeUtc.Ticks + ":" + info.Length;
+            if (desiredCache != null && stamp == stateStamp) return desiredCache;
             var st = ChanFiles.ReadObf(cfg.statePath);
             var scope = ChanFiles.Map(st != null && st.ContainsKey("activeGameScope") ? st["activeGameScope"] : null);
             if (scope == null) return null;
@@ -172,6 +183,7 @@ sealed class GuardContext : ApplicationContext {
                     else if (g.gameIds != null && g.gameIds.TryGetValue(ch, out gids) && gameId != null && gids.Any(x => String.Equals(x, gameId, StringComparison.OrdinalIgnoreCase))) desired[kv.Key] = ch;
                 }
             }
+            desiredCache = desired; stateStamp = stamp;
             return desired;
         } catch { return null; }
     }
@@ -197,7 +209,8 @@ sealed class GuardContext : ApplicationContext {
         workGame = gameKey; workTarget = target; workStartUtc = DateTime.UtcNow; warnedRunning = false;
         var token = cts.Token;
         var cfgRef = cfg; var path = configPath;
-        lastProgressPost = DateTime.MinValue; lastStatus = null;
+        lastProgressPost = DateTime.MinValue; lastStatus = null; progressDismissed = false;
+        settledCache.Remove(gameKey); installedCache.Remove(gameKey);
         worker = Task.Run(() => {
             var runtime = new ChannelRuntime(cfgRef, path);
             runtime.EnsureReady(gameKey, target, PostProgress, token);
@@ -216,7 +229,11 @@ sealed class GuardContext : ApplicationContext {
     }
 
     void ShowProgress(string status, long done, long total) {
-        if (progressForm == null || progressForm.IsDisposed) progressForm = new GuardProgressForm();
+        if (progressForm == null || progressForm.IsDisposed) {
+            if (progressDismissed) return;
+            progressForm = new GuardProgressForm();
+            progressForm.FormClosed += (s, e) => progressDismissed = true;
+        }
         string text = status;
         if (total > 0) text = String.Format(System.Globalization.CultureInfo.InvariantCulture, "{0}（{1:F0} / {2:F0} MB）", status, done / 1048576.0, total / 1048576.0);
         progressForm.UpdateState(text, done, total);
@@ -227,25 +244,26 @@ sealed class GuardContext : ApplicationContext {
         try { if (progressForm != null && !progressForm.IsDisposed) progressForm.Hide(); } catch { }
     }
 
+    void ClearCheckCaches() { installedCache.Clear(); settledCache.Clear(); }
+
     void CheckEarlyLaunch() {
         GameState g; if (workGame == null || !cfg.games.TryGetValue(workGame, out g) || g == null) return;
-        bool killedNow = false;
+        bool launched = false;
         foreach (var name in g.processNames ?? new List<string>()) {
             foreach (var p in Process.GetProcessesByName(name)) {
                 using (p) {
                     try {
-                        if (p.HasExited) continue;
-                        DateTime st; try { st = p.StartTime.ToUniversalTime(); } catch { continue; }
-                        if (st >= workStartUtc.AddSeconds(-2)) {
-                            if (!warnedRunning) { p.Kill(); killedNow = true; }
-                        }
+                        if (p.HasExited || !ProcessUtil.BelongsToGame(p, g.dir)) continue;
+                        DateTime st = p.StartTime.ToUniversalTime();
+                        if (st >= workStartUtc.AddSeconds(-2)) launched = true;
                     } catch { }
                 }
             }
         }
-        if (killedNow) {
+        if (launched && !warnedRunning) {
             warnedRunning = true;
-            Balloon("正在准备" + (workTarget == ChanFiles.Bili ? " B 服" : "官服") + "登录组件，请稍候再启动游戏。", ToolTipIcon.Info);
+            try { if (cts != null) cts.Cancel(); } catch { }
+            Balloon("检测到游戏已启动。为保护游戏文件，本次切换已暂停，退出游戏后会自动重试。", ToolTipIcon.Info);
         }
     }
 
@@ -253,6 +271,14 @@ sealed class GuardContext : ApplicationContext {
         try {
             Tick();
         } catch (Exception ex) { Guard.Log(configPath, "Tick 异常：" + ex.Message); }
+    }
+
+    string InstalledForTick(string key, GameState g) {
+        InstalledCache cached;
+        if (installedCache.TryGetValue(key, out cached) && DateTime.UtcNow < cached.nextCheck) return cached.version;
+        string installed = ChannelRuntime.InstalledVersion(g);
+        installedCache[key] = new InstalledCache { version = installed, nextCheck = DateTime.UtcNow.AddSeconds(5) };
+        return installed;
     }
 
     void Tick() {
@@ -268,18 +294,27 @@ sealed class GuardContext : ApplicationContext {
                 CheckEarlyLaunch();
                 return;
             }
-            // 完成收尾
             var doneTask = worker; worker = null;
-            Exception error = null;
-            try { doneTask.GetAwaiter().GetResult(); } catch (OperationCanceledException) { } catch (Exception ex) { error = ex; }
+            string finishedGame = workGame, finishedTarget = workTarget;
+            Exception error = null; bool canceled = false;
+            try { doneTask.GetAwaiter().GetResult(); } catch (OperationCanceledException) { canceled = true; } catch (Exception ex) { error = ex; }
             if (cts != null) { try { cts.Dispose(); } catch { } cts = null; }
             HideProgress();
-            if (error != null) {
-                Guard.Log(configPath, "切换失败：" + error.Message);
-                retryAfter[workGame] = DateTime.UtcNow.AddSeconds(4);
-                Balloon((workTarget == ChanFiles.Bili ? "B 服" : "官服") + "登录组件准备失败：" + error.Message, ToolTipIcon.Warning);
+            settledCache.Remove(finishedGame); installedCache.Remove(finishedGame);
+            if (error is GameBusy) {
+                Guard.Log(configPath, "游戏正在运行，稍后继续切换：" + finishedGame);
+            } else if (error != null) {
+                int count = failures.ContainsKey(finishedGame) ? failures[finishedGame] + 1 : 1;
+                failures[finishedGame] = count;
+                int delay = Math.Min(60, 4 * (int)Math.Pow(2, Math.Min(count - 1, 4)));
+                Guard.Log(configPath, "切换失败：" + error.Message + "（" + delay + " 秒后重试）");
+                retryAfter[finishedGame] = DateTime.UtcNow.AddSeconds(delay);
+                if (count == 1) Balloon((finishedTarget == ChanFiles.Bili ? "B 服" : "官服") + "登录组件准备失败：" + error.Message, ToolTipIcon.Warning);
+            } else if (canceled) {
+                Guard.Log(configPath, "同步已取消，稍后按当前入口重试：" + finishedGame);
             } else {
-                Guard.Log(configPath, "已切换到 " + (workTarget == ChanFiles.Bili ? "B 服" : "官服") + "：" + workGame);
+                failures.Remove(finishedGame); retryAfter.Remove(finishedGame);
+                Guard.Log(configPath, "已切换到 " + (finishedTarget == ChanFiles.Bili ? "B 服" : "官服") + "：" + finishedGame);
             }
             workGame = null; workTarget = null;
         }
@@ -289,10 +324,19 @@ sealed class GuardContext : ApplicationContext {
             string target; if (!wantMap.TryGetValue(kv.Key, out target) || target == null) continue;
             var g = kv.Value; if (g == null) continue;
             DateTime until; if (retryAfter.TryGetValue(kv.Key, out until) && DateTime.UtcNow < until) continue;
-            if (ChannelRuntime.GameRunning(g)) continue;
-            string installed = ChannelRuntime.InstalledVersion(g);
+            string installed = InstalledForTick(kv.Key, g);
             if (installed == null) continue;
-            if (IsSettled(g, target, installed)) continue;
+            SettledCache cached;
+            if (settledCache.TryGetValue(kv.Key, out cached) && cached.target == target && cached.installed == installed && DateTime.UtcNow < cached.nextCheck) continue;
+            bool settled = IsSettled(g, target, installed);
+            if (settled) {
+                settledCache[kv.Key] = new SettledCache { target = target, installed = installed, settled = true, nextCheck = DateTime.UtcNow.AddSeconds(10) };
+                continue;
+            }
+            if (ChannelRuntime.GameRunning(g)) {
+                settledCache[kv.Key] = new SettledCache { target = target, installed = installed, settled = false, nextCheck = DateTime.UtcNow.AddSeconds(2) };
+                continue;
+            }
             StartWorker(kv.Key, target);
             return;
         }

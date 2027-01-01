@@ -23,7 +23,7 @@ sealed class Tool {
  bool locked,installing,done,started,binding;
  CancellationTokenSource cancel;
  readonly Dictionary<Button,Action> handlers=new Dictionary<Button,Action>();
- FeaturesFile features=new FeaturesFile();
+ FeaturesFile features=new FeaturesFile(),appliedFeatures=new FeaturesFile();
  PathsFile paths=new PathsFile();
  ExtrasFile extrasWorking;
  readonly HashSet<int> pendingAddedUids=new HashSet<int>();
@@ -33,7 +33,7 @@ sealed class Tool {
     public string game;
     public bool hasLauncher;
     public string root;
-    public bool enabled;
+    public bool enabled,appliedEnabled;
     public ToggleButton toggle;
     public TextBlock state;
     public TextBlock hint;
@@ -94,22 +94,16 @@ sealed class Tool {
     OnClick("AdaptiveApplyButton",RunAdaptiveApply);
     OnClick("AdaptiveRescanButton",()=>{if(!locked&&!installing)Scan();});
     OnClick("Copy",()=>{if(!String.IsNullOrEmpty(dest)){try{Clipboard.SetText(dest);Get<Button>("Copy").Content="已复制";}catch{Get<TextBox>("Where").SelectAll();}}});
-    var wwToggle=Get<ToggleButton>("WwBiliToggle");var pgrToggle=Get<ToggleButton>("PgrBiliToggle");
-    var wwOfficialToggle=Get<ToggleButton>("WwOfficialToggle");var pgrOfficialToggle=Get<ToggleButton>("PgrOfficialToggle");
-    RoutedEventHandler syncToggles=(s,e)=>{
-        if(binding)return;
-        features.wwBili=wwToggle.IsChecked==true;
-        features.pgrBili=pgrToggle.IsChecked==true;
-        features.wwOfficial=features.wwBili?(wwOfficialToggle.IsChecked==true):true;
-        features.pgrOfficial=features.pgrBili?(pgrOfficialToggle.IsChecked==true):true;
-        UpdateHomeSelection();
-    };
-    wwToggle.Checked+=syncToggles;wwToggle.Unchecked+=syncToggles;
-    pgrToggle.Checked+=syncToggles;pgrToggle.Unchecked+=syncToggles;
-    wwOfficialToggle.Checked+=syncToggles;wwOfficialToggle.Unchecked+=syncToggles;
-    pgrOfficialToggle.Checked+=syncToggles;pgrOfficialToggle.Unchecked+=syncToggles;
+    Text("VersionBadge",AppInfo.DisplayVersion);Text("VersionFooter",AppInfo.Version+" Beta · 非官方工具");
+    BindModeButton("WwModeOfficial","ww","official");BindModeButton("WwModeBoth","ww","both");BindModeButton("WwModeBili","ww","bili");
+    BindModeButton("PgrModeOfficial","pgr","official");BindModeButton("PgrModeBoth","pgr","both");BindModeButton("PgrModeBili","pgr","bili");
     w.Closing+=(s,e)=>{
-        if(installing||locked){e.Cancel=true;return;}
+        if(installing||locked){e.Cancel=true;MessageBox.Show(w,"当前操作尚未完成。请等待操作结束，或在支持取消的任务中先取消。","库洛双栖",MessageBoxButton.OK,MessageBoxImage.Information);return;}
+        if(ExtrasDirty()&&!ConfirmDiscardExtras()){e.Cancel=true;return;}
+        if(HomeFeaturesDirty()){
+            var r=MessageBox.Show(w,"有入口设置尚未应用到启动器。设置草稿已经保存，关闭后不会修改启动器。\n\n仍要关闭助手吗？","存在待应用更改",MessageBoxButton.OKCancel,MessageBoxImage.Question);
+            if(r!=MessageBoxResult.OK){e.Cancel=true;return;}
+        }
         if(cancel!=null)cancel.Cancel();
         done=true;
     };
@@ -179,6 +173,7 @@ sealed class Tool {
     foreach(var name in new[]{"Primary","Other","Extra","More","Aux"})Visible(name,false);
     ClearChoices();
     handlers.Clear();
+    SetNavAvailability(false,false);
  }
  void Meter(string s,int n){
     var bar=Get<ProgressBar>("Progress");bar.IsIndeterminate=n<0;bar.Value=Math.Max(0,n);Text("Status",s);
@@ -188,43 +183,42 @@ sealed class Tool {
     b.Style=(Style)w.FindResource(name=="Primary"?"PrimaryButton":"SecondaryButton");
     handlers[b]=action;
  }
+ void BindModeButton(string name,string game,string mode){Get<RadioButton>(name).Checked+=(s,e)=>SetHomeMode(game,mode);}
+ void SetHomeMode(string game,string mode){
+    if(binding||root==null)return;
+    bool bili=mode!="official",official=mode!="bili";
+    if(game=="ww"){features.wwBili=bili;features.wwOfficial=official;}else{features.pgrBili=bili;features.pgrOfficial=official;}
+    try{SaveFeatures();}catch(Exception ex){MessageBox.Show(w,"保存设置草稿失败："+ex.Message,"库洛双栖",MessageBoxButton.OK,MessageBoxImage.Warning);}
+    UpdateHomeSelection();
+ }
+ static string ModeOf(bool bili,bool official){return !bili?"official":official?"both":"bili";}
+ static string ModeLabel(string mode){return mode=="both"?"官服 + B 服":mode=="bili"?"仅 B 服":"仅官服";}
+ string ModeOfGame(FeaturesFile f,bool ww){return ww?ModeOf(f!=null&&f.wwBili,f==null||!f.wwOfficial.HasValue||f.wwOfficial.Value):ModeOf(f!=null&&f.pgrBili,f==null||!f.pgrOfficial.HasValue||f.pgrOfficial.Value);}
+ bool HomeFeaturesDirty(){return ModeOfGame(features,true)!=ModeOfGame(appliedFeatures,true)||ModeOfGame(features,false)!=ModeOfGame(appliedFeatures,false);}
+ void SetNavAvailability(bool officialPages,bool canRestore){
+    Get<Button>("NavHome").IsEnabled=officialPages;Get<Button>("NavExtras").IsEnabled=officialPages;Get<Button>("NavPaths").IsEnabled=officialPages;Get<Button>("RestoreNav").IsEnabled=canRestore;
+ }
  void UpdateHomeSelection(){
     if(root==null)return;
-    bool ww=features.wwBili,pgr=features.pgrBili;
-    bool wwOff=features.wwOfficial!=false,pgrOff=features.pgrOfficial!=false;
-    if(!ww)wwOff=true;if(!pgr)pgrOff=true;
-    features.wwOfficial=wwOff;features.pgrOfficial=pgrOff;
-    var wwCard=Get<Border>("WwCard");wwCard.Background=Brush(ww?"#132630":"#121F2B");wwCard.BorderBrush=Brush(ww?"#39BEB6":"#223646");
-    var pgrCard=Get<Border>("PgrCard");pgrCard.Background=Brush(pgr?"#132630":"#121F2B");pgrCard.BorderBrush=Brush(pgr?"#39BEB6":"#223646");
+    string wm=ModeOfGame(features,true),pm=ModeOfGame(features,false),awm=ModeOfGame(appliedFeatures,true),apm=ModeOfGame(appliedFeatures,false);
+    bool wDirty=wm!=awm,pDirty=pm!=apm;
     binding=true;
-    Get<ToggleButton>("WwOfficialToggle").IsChecked=wwOff;Get<ToggleButton>("PgrOfficialToggle").IsChecked=pgrOff;
+    Get<RadioButton>("WwModeOfficial").IsChecked=wm=="official";Get<RadioButton>("WwModeBoth").IsChecked=wm=="both";Get<RadioButton>("WwModeBili").IsChecked=wm=="bili";
+    Get<RadioButton>("PgrModeOfficial").IsChecked=pm=="official";Get<RadioButton>("PgrModeBoth").IsChecked=pm=="both";Get<RadioButton>("PgrModeBili").IsChecked=pm=="bili";
     binding=false;
-    Visible("WwOfficialBox",ww);Visible("PgrOfficialBox",pgr);
-    Text("WwOfficialHint",wwOff?"当前会同时显示「鸣潮官服」与「鸣潮 B 服」入口。":"已隐藏鸣潮官服入口，启动器只显示「鸣潮 B 服」；官服登录组件仍会保留，随时可切回。");
-    Text("PgrOfficialHint",pgrOff?"当前会同时显示「战双官服」与「战双 B 服」入口。":"已隐藏战双官服入口，启动器只显示「战双 B 服」；官服登录组件仍会保留，随时可切回。");
-    Text("WwBiliState",!ww?"未添加":(wwOff?"已添加":"仅 B 服"));Get<TextBlock>("WwBiliState").Foreground=Brush(ww?"#6FE9DF":"#7F98AA");
-    Text("PgrBiliState",!pgr?"未添加":(pgrOff?"已添加":"仅 B 服"));Get<TextBlock>("PgrBiliState").Foreground=Brush(pgr?"#6FE9DF":"#7F98AA");
-    Text("WwBiliHint",!ww?"仅保留鸣潮官服入口，不改动启动器。":(wwOff?"启动器将新增「鸣潮（B服）」入口，与官服共用游戏文件，选中时自动切换登录组件。":"启动器将只显示「鸣潮（B服）」入口，不再显示官服鸣潮。"));
-    Text("PgrBiliHint",!pgr?"仅保留战双官服入口，不改动启动器。":(pgrOff?"启动器将新增「战双帕弥什（B服）」入口，与官服共用游戏文件，选中时自动切换登录组件。":"启动器将只显示「战双帕弥什（B服）」入口，不再显示官服战双。"));
-    int ex=SavedExtrasCount();
-    var visibleEntries=new List<string>();var hidden=new List<string>();
-    if(!ww||wwOff)visibleEntries.Add("鸣潮官服");
-    if(ww)visibleEntries.Add("鸣潮 B 服");
-    if(!pgr||pgrOff)visibleEntries.Add("战双官服");
-    if(pgr)visibleEntries.Add("战双 B 服");
-    if(ww&&!wwOff)hidden.Add("鸣潮官服");
-    if(pgr&&!pgrOff)hidden.Add("战双官服");
-    if(!ww&&!pgr){
-        Text("HomeSummaryTitle","将保留官方启动器原样");
-        Text("HomeSummarySub",ex>0?"未选择 B 服入口 · 已保存 "+ex+" 个额外客户端":"未选择 B 服入口 · 不会默认添加鸣潮 / 战双 B 服");
-    }else{
-        Text("HomeSummaryTitle","启动器入口："+String.Join("、",visibleEntries));
-        var sub=new List<string>();
-        if(ex>0)sub.Add("同时保留 "+ex+" 个额外客户端");
-        if(hidden.Count>0)sub.Add("已隐藏 "+String.Join("、",hidden)+"（登录组件仍保留，可在助手中随时恢复）");
-        else sub.Add("官服 / B 服共用游戏文件，按所选入口自动切换");
-        Text("HomeSummarySub",String.Join(" · ",sub));
-    }
+    Get<Border>("WwCard").Background=Brush(wm!="official"?"#132630":"#121F2B");Get<Border>("WwCard").BorderBrush=Brush(wDirty?"#6E8F91":wm!="official"?"#39BEB6":"#223646");
+    Get<Border>("PgrCard").Background=Brush(pm!="official"?"#132630":"#121F2B");Get<Border>("PgrCard").BorderBrush=Brush(pDirty?"#6E8F91":pm!="official"?"#39BEB6":"#223646");
+    Text("WwAppliedText","上次应用："+ModeLabel(awm));Text("PgrAppliedText","上次应用："+ModeLabel(apm));
+    Text("WwBiliState",wDirty?"待应用":"未更改");Get<TextBlock>("WwBiliState").Foreground=Brush(wDirty?"#E5B969":"#7F98AA");
+    Text("PgrBiliState",pDirty?"待应用":"未更改");Get<TextBlock>("PgrBiliState").Foreground=Brush(pDirty?"#E5B969":"#7F98AA");
+    Text("WwBiliHint",wm=="official"?"只显示鸣潮官服，不添加 B 服入口。":wm=="both"?"官服与 B 服同时显示，共用游戏文件并按入口切服。":"只显示鸣潮 B 服；官服组件仍保留，可随时恢复。");
+    Text("PgrBiliHint",pm=="official"?"只显示战双官服，不添加 B 服入口。":pm=="both"?"官服与 B 服同时显示，共用游戏文件并按入口切服。":"只显示战双 B 服；官服组件仍保留，可随时恢复。");
+    int ex=SavedExtrasCount();var entries=new List<string>();
+    if(wm!="bili")entries.Add("鸣潮官服");if(wm!="official")entries.Add("鸣潮 B 服");
+    if(pm!="bili")entries.Add("战双官服");if(pm!="official")entries.Add("战双 B 服");
+    string extras=ex>0?" · 额外客户端 "+ex+" 个":"";
+    if(wDirty||pDirty){Text("HomeSummaryTitle","有入口更改待应用");Text("HomeSummarySub","应用后将显示："+String.Join("、",entries)+extras);}
+    else{Text("HomeSummaryTitle","当前选择与上次应用一致");Text("HomeSummarySub","启动器入口："+String.Join("、",entries)+extras);}
     RefreshSidebarCount(ex);
  }
 
@@ -233,14 +227,10 @@ sealed class Tool {
     page="home";ResetExtrasWorking();adaptiveCards.Clear();
     Visible("HomePage",true);Visible("ExtrasPage",false);Visible("PathsPage",false);Visible("AdaptivePage",false);Visible("InstallPagePanel",false);Visible("StatusPage",false);
     Visible("HomeActionBar",true);Visible("ExtrasActionBar",false);Visible("PathsActionBar",false);Visible("AdaptiveActionBar",false);
-    Visible("NavPaths",true);
+    Visible("NavPaths",true);SetNavAvailability(true,true);
     SetNav("home");SetHeaderStatus(true,"已找到库洛启动器");
     try{Get<ScrollViewer>("MainScroll").ScrollToTop();}catch{}
     UpdateLauncherCard();
-    binding=true;
-    Get<ToggleButton>("WwBiliToggle").IsChecked=features.wwBili;Get<ToggleButton>("PgrBiliToggle").IsChecked=features.pgrBili;
-    Get<ToggleButton>("WwOfficialToggle").IsChecked=features.wwOfficial!=false;Get<ToggleButton>("PgrOfficialToggle").IsChecked=features.pgrOfficial!=false;
-    binding=false;
     List<ExtraItem> saved=null;try{saved=ExtrasStore.Load(root).items;}catch{}
     SetExtrasHomeSummary(saved);
     UpdateHomeSelection();
@@ -248,6 +238,9 @@ sealed class Tool {
  }
  FeaturesFile LoadFeaturesAt(string dir){
     try{var f=FeaturesStore.Load(dir);return f??new FeaturesFile();}catch{return new FeaturesFile();}
+ }
+ FeaturesFile LoadAppliedFeaturesAt(string dir){
+    try{var f=FeaturesStore.LoadApplied(dir);return f??LoadFeaturesAt(dir);}catch{return LoadFeaturesAt(dir);}
  }
  void BuildAdaptiveCards(){
     adaptiveCards.Clear();
@@ -258,19 +251,19 @@ sealed class Tool {
         var launcher=cands.Where(c=>!String.IsNullOrEmpty(c.launcherRoot)&&File.Exists(Path.Combine(c.launcherRoot,"launcher.exe"))).OrderByDescending(c=>ChanFiles.VersionKey(c.version)).FirstOrDefault();
         var chosen=launcher??cands.OrderByDescending(c=>ChanFiles.VersionKey(c.version)).First();
         var card=new AdaptiveCard{client=chosen,game=game,hasLauncher=launcher!=null,root=launcher!=null?launcher.launcherRoot:null};
-        if(card.hasLauncher){var f=LoadFeaturesAt(card.root);card.enabled=game=="ww"?f.wwBili:f.pgrBili;}
+        if(card.hasLauncher){var f=LoadFeaturesAt(card.root);var applied=LoadAppliedFeaturesAt(card.root);card.enabled=game=="ww"?f.wwBili:f.pgrBili;card.appliedEnabled=game=="ww"?applied.wwBili:applied.pgrBili;}
         adaptiveCards.Add(card);
     }
  }
  void UpdateCardVisual(AdaptiveCard card){
+    bool dirty=card.hasLauncher&&card.enabled!=card.appliedEnabled;
     if(card.state!=null){
-        card.state.Text=card.hasLauncher?(card.enabled?"已开启":"未开启"):"仅客户端";
-        card.state.Foreground=Brush(card.hasLauncher&&card.enabled?"#6FE9DF":"#7F98AA");
+        card.state.Text=!card.hasLauncher?"仅客户端":dirty?(card.enabled?"待添加官服":"待还原为 B 服"):(card.enabled?"已开启":"未开启");
+        card.state.Foreground=Brush(!card.hasLauncher?"#7F98AA":dirty?"#E5B969":card.enabled?"#6FE9DF":"#7F98AA");
     }
     if(card.hint!=null){
         card.hint.Text=!card.hasLauncher?"未检测到该游戏的 B 服启动器，暂时无法添加官服切换。可以先直接启动已有客户端；安装官方统一启动器后会回到官方配置模式。":
-            card.enabled?"应用后会在这个 B 服启动器里增加「官服」入口，与原有 B 服入口共用同一份游戏文件并按所选入口自动切换登录组件。":
-            "保持原样，不写入这个 B 服启动器的任何文件。";
+            dirty?"此项更改尚未写入启动器。点击底部「应用配置」后生效，关闭助手不会写入启动器。":card.enabled?"已写入官服切换入口，与 B 服共用游戏文件并按所选入口自动切换登录组件。":"保持 B 服启动器原样，不添加官服入口。";
     }
  }
  void UpdateAdaptiveSummary(){
@@ -354,7 +347,7 @@ sealed class Tool {
     page="adaptive";root=null;locked=false;installing=false;features=new FeaturesFile();
     Visible("HomePage",false);Visible("ExtrasPage",false);Visible("PathsPage",false);Visible("AdaptivePage",true);Visible("InstallPagePanel",false);Visible("StatusPage",false);
     Visible("HomeActionBar",false);Visible("ExtrasActionBar",false);Visible("PathsActionBar",false);Visible("AdaptiveActionBar",true);
-    Visible("NavPaths",false);
+    Visible("NavPaths",false);SetNavAvailability(false,true);
     SetNav("status");SetHeaderStatus(false,"未检测到官方启动器 · 自适应配置");
     try{Get<ScrollViewer>("MainScroll").ScrollToTop();}catch{}
     BuildAdaptiveCards();
@@ -388,6 +381,7 @@ sealed class Tool {
     if(locked||installing)return;
     var cards=adaptiveCards.Where(c=>c.hasLauncher).ToList();
     if(cards.Count==0)return;
+    try{
     mode="adaptive";
     ShowStatusPage("正在应用自适应配置","只为检测到的 B 服启动器写入配置，不影响其他启动器。","已开启："+(cards.Any(c=>c.enabled)?String.Join("、",cards.Where(c=>c.enabled).Select(c=>GameFullName(c.game)+" B 服启动器")):"无（保持原样）"),"正在关闭相关启动器与守护…");
     locked=true;SetHeaderStatus(false,"正在应用自适应配置…",true);
@@ -402,7 +396,7 @@ sealed class Tool {
             try{
                 var f=LoadFeaturesAt(card.root);
                 if(card.game=="ww")f.wwBili=card.enabled;else f.pgrBili=card.enabled;
-                FeaturesStore.Save(card.root,f);
+                FeaturesStore.SaveDraft(card.root,f);
                 var closed=Blocker.AutoClose(card.root);
                 if(closed!=null&&closed.Count>0)block.Add("已自动关闭："+String.Join("、",closed));
                 string first=Engine.Run(inv,card.root,"apply",null,null,card.game=="ww"?card.client.dir:null,card.game=="pgr"?card.client.dir:null,card.game,card.enabled);
@@ -411,6 +405,7 @@ sealed class Tool {
                 poster("正在准备 "+GameShort(card.game)+" 的登录组件…",-1);
                 var extra=ChannelSetup.Apply(card.root,poster,CancellationToken.None);
                 if(extra!=null)block.AddRange(extra);
+                FeaturesStore.SaveApplied(card.root,f);card.appliedEnabled=card.enabled;
             }catch(Exception ex){
                 block.Add(label+"：操作未完成（"+ex.Message+"）");
             }
@@ -418,7 +413,7 @@ sealed class Tool {
         }
         return all;
     });
-    if(done)return;locked=false;SetHeaderStatus(true,"自适应配置已处理");
+    if(done)return;locked=false;SetHeaderStatus(false,"自适应配置已处理");
     string desc=String.Join("\n\n",lines);
     bool warn=ContainsAny(desc,new[]{"未完成","尚未","暂未","失败","新版本","未能"});
     var enabledCards=cardsCopy.Where(c=>c.enabled).ToList();
@@ -435,12 +430,13 @@ sealed class Tool {
     }
     Btn("Primary","完成",()=>w.Close());
     Btn("Other","返回自适应配置",()=>{ShowAdaptivePage();});
+    }catch(Exception ex){if(done)return;locked=false;Fail(ex);}
  }
  void ShowInstallPage(){
     page="install";root=null;locked=false;installing=false;
     Visible("HomePage",false);Visible("ExtrasPage",false);Visible("PathsPage",false);Visible("AdaptivePage",false);Visible("StatusPage",false);Visible("InstallPagePanel",true);
     Visible("HomeActionBar",false);Visible("ExtrasActionBar",false);Visible("PathsActionBar",false);Visible("AdaptiveActionBar",false);
-    Visible("NavPaths",false);
+    Visible("NavPaths",false);SetNavAvailability(false,false);
     SetNav("status");SetHeaderStatus(false,"未检测到启动器");
     try{Get<ScrollViewer>("MainScroll").ScrollToTop();}catch{}
     BuildDiskList();
@@ -569,7 +565,7 @@ sealed class Tool {
     page="paths";locked=false;installing=false;ResetExtrasWorking();adaptiveCards.Clear();
     Visible("HomePage",false);Visible("ExtrasPage",false);Visible("PathsPage",true);Visible("AdaptivePage",false);Visible("InstallPagePanel",false);Visible("StatusPage",false);
     Visible("HomeActionBar",false);Visible("ExtrasActionBar",false);Visible("PathsActionBar",true);Visible("AdaptiveActionBar",false);
-    Visible("NavPaths",true);
+    Visible("NavPaths",true);SetNavAvailability(true,true);
     SetNav("paths");SetHeaderStatus(true,"已找到库洛启动器");
     try{Get<ScrollViewer>("MainScroll").ScrollToTop();}catch{}
     UpdateLauncherCard();RenderPathsPage();
@@ -586,7 +582,7 @@ sealed class Tool {
     page="extras";
     Visible("HomePage",false);Visible("ExtrasPage",true);Visible("PathsPage",false);Visible("AdaptivePage",false);Visible("InstallPagePanel",false);Visible("StatusPage",false);
     Visible("HomeActionBar",false);Visible("ExtrasActionBar",true);Visible("PathsActionBar",false);Visible("AdaptiveActionBar",false);
-    Visible("NavPaths",true);
+    Visible("NavPaths",true);SetNavAvailability(true,true);
     SetNav("extras");
     try{Get<ScrollViewer>("MainScroll").ScrollToTop();}catch{}
     RefreshExtrasPage();
@@ -680,8 +676,8 @@ sealed class Tool {
  }
 
  // ---------------- 设置持久化与操作 ----------------
- void SaveFeatures(){if(root!=null)FeaturesStore.Save(root,CopyFeatures(features));}
- void LoadFeatures(){try{features=FeaturesStore.Load(root);if(features==null)features=new FeaturesFile();}catch{features=new FeaturesFile();}}
+ void SaveFeatures(){if(root!=null)FeaturesStore.SaveDraft(root,CopyFeatures(features));}
+ void LoadFeatures(){try{features=FeaturesStore.Load(root)??new FeaturesFile();appliedFeatures=FeaturesStore.LoadApplied(root)??CopyFeatures(features);}catch{features=new FeaturesFile();appliedFeatures=CopyFeatures(features);}}
  void ApplyFromHome(){
     if(locked||installing||root==null)return;
     mode="apply";
@@ -823,12 +819,12 @@ sealed class Tool {
         string first=Engine.Run(inv,root,mode,manual,feat,wwPin,pgrPin);
         if(!String.IsNullOrEmpty(first))lines.Add(first);
         if(mode=="apply"){
-            ChannelSetup.StopGuard();
+            ChannelSetup.StopGuardFor(ChannelSetup.GuardPath(root));
             poster("正在准备共享包体登录组件…",-1);
             var extra=ChannelSetup.Apply(root,poster,CancellationToken.None);
             if(extra!=null)lines.AddRange(extra);
         }else if(mode=="restore"){
-            ChannelSetup.StopGuard();
+            ChannelSetup.StopGuardFor(ChannelSetup.GuardPath(root));
             poster("正在切回官服登录组件…",-1);
             var extra=ChannelSetup.Restore(root,poster,CancellationToken.None);
             if(extra!=null)lines.AddRange(extra);
@@ -838,7 +834,8 @@ sealed class Tool {
     if(done)return;
     locked=false;
     if(restore){
-        features=new FeaturesFile();try{FeaturesStore.Save(root,CopyFeatures(features));}catch{}
+        features=new FeaturesFile();appliedFeatures=CopyFeatures(features);
+        try{FeaturesStore.Save(root,features);FeaturesStore.SaveApplied(root,appliedFeatures);}catch{}
         ResetExtrasWorking();UpdateLauncherCard();
         ShowStatusPage("已还原原版","启动器已恢复原版，游戏文件、画面设置和已保存的额外客户端配置仍然保留。",desc);
         SetHeaderStatus(true,"已还原 · 可重新设置");
@@ -852,20 +849,21 @@ sealed class Tool {
         return;
     }
     // apply
+    appliedFeatures=CopyFeatures(feat);
+    try{FeaturesStore.SaveApplied(root,appliedFeatures);}catch(Exception ex){desc+="\n状态快照保存失败："+ex.Message;}
     bool warn=ContainsAny(desc,new[]{"未完成","尚未","暂未","失败","新版本","手动删除","未能"});
     if(warn){
-        SetHeaderStatus(true,"设置已写入 · 有提示");
+        SetHeaderStatus(false,"设置已写入 · 有提示");
         ShowStatusPage("设置已应用（有提示）","设置已写入，但下面有需要留意的提示。",desc);
         Btn("Primary","打开库洛启动器",OpenLauncherAndClose);
         Btn("Other","返回入口设置",()=>{LoadFeatures();ShowHome();});
         return;
     }
     SetHeaderStatus(true,"设置已应用");
-    ShowStatusPage("设置已应用","正在打开库洛启动器…",desc);
+    ShowStatusPage("设置已应用","配置已写入启动器。你可以直接打开库洛游戏，或返回入口设置继续调整。",desc);
+    SetNavAvailability(true,true);
+    Btn("Primary","打开库洛启动器",OpenLauncherAndClose);Btn("Other","返回入口设置",()=>{LoadFeatures();ShowHome();});
     Get<ScrollViewer>("MainScroll").ScrollToTop();
-    await Task.Delay(650);
-    if(done)return;
-    OpenLauncherAndClose();
    }catch(Exception ex){locked=false;Fail(ex);}
  }
  void OpenLauncherAndClose(){

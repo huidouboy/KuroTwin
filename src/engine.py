@@ -1216,9 +1216,9 @@ if __name__=='__main__':
         args=json.loads(sys.stdin.readline())
         versions={Path(r):v for r,v in args['versions'].items()}
         p=current(Path(args['root']))
-        check(p,'????????????')
+        check(p,'无法定位启动器版本目录，请重新检测。')
         manual=Path(args['manual']) if args.get('manual') else None
-        check(args['mode'] in ('check','apply','restore'),'????')
+        check(args['mode'] in ('check','apply','restore'),'不支持的操作模式。')
         overrides=args.get('overrides') if isinstance(args.get('overrides'),dict) else {}
         adaptive=args.get('adaptive') if isinstance(args.get('adaptive'),dict) else {}
         ag=adaptive.get('game')
@@ -1229,7 +1229,7 @@ if __name__=='__main__':
             process(p,list(versions.keys()),args['mode'],manual,flags,overrides)
     except PermissionError as e:
         print('!access',flush=True)
-        print('???????',e.filename)
+        print('无权访问文件：'+str(e.filename or ''))
         sys.exit(3)
     except Exception as e:
         print(str(e))

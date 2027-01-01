@@ -10,7 +10,7 @@
     <Border x:Name="b" CornerRadius="9" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
      <ContentPresenter Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center" RecognizesAccessKey="True"/>
     </Border>
-    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value=".82"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value=".64"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value=".38"/></Trigger></ControlTemplate.Triggers>
+    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value=".82"/></Trigger><Trigger Property="IsPressed" Value="True"><Setter TargetName="b" Property="Opacity" Value=".64"/></Trigger><Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value=".38"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#74EEE3"/><Setter TargetName="b" Property="BorderThickness" Value="1"/></Trigger></ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource Btn}">
@@ -31,6 +31,18 @@
   <Style x:Key="SidebarDanger" TargetType="Button" BasedOn="{StaticResource Btn}">
    <Setter Property="Background" Value="Transparent"/><Setter Property="Foreground" Value="#E28D9B"/><Setter Property="HorizontalContentAlignment" Value="Left"/><Setter Property="Padding" Value="12,9"/><Setter Property="FontSize" Value="12.5"/><Setter Property="MinHeight" Value="36"/>
   </Style>
+  <Style x:Key="SegmentRadio" TargetType="RadioButton">
+   <Setter Property="Height" Value="34"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="#B7CCD9"/><Setter Property="FontSize" Value="11.5"/><Setter Property="HorizontalContentAlignment" Value="Center"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
+    <Border x:Name="b" CornerRadius="7" Background="#152330" BorderBrush="#263B4B" BorderThickness="1"><ContentPresenter Margin="4,0" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+    <ControlTemplate.Triggers>
+     <Trigger Property="IsChecked" Value="True"><Setter TargetName="b" Property="Background" Value="#173C42"/><Setter TargetName="b" Property="BorderBrush" Value="#39BEB6"/><Setter Property="Foreground" Value="#8CF4E9"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger>
+     <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#46A8A5"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="b" Property="BorderBrush" Value="#F1FAFF"/></Trigger>
+     <Trigger Property="IsEnabled" Value="False"><Setter TargetName="b" Property="Opacity" Value=".45"/></Trigger>
+    </ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style x:Key="SwitchToggle" TargetType="ToggleButton">
    <Setter Property="Width" Value="46"/><Setter Property="Height" Value="26"/><Setter Property="Cursor" Value="Hand"/><Setter Property="Focusable" Value="False"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ToggleButton">
@@ -41,6 +53,7 @@
      <Trigger Property="IsChecked" Value="True"><Setter TargetName="track" Property="Background" Value="#52E0D5"/><Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/><Setter TargetName="knob" Property="Margin" Value="0,0,3,0"/></Trigger>
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="track" Property="Opacity" Value=".85"/></Trigger>
      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="track" Property="Opacity" Value=".38"/></Trigger>
+     <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="track" Property="BorderBrush" Value="#F1FAFF"/><Setter TargetName="track" Property="BorderThickness" Value="1"/></Trigger>
     </ControlTemplate.Triggers>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
@@ -57,7 +70,7 @@
       <StackPanel Orientation="Horizontal">
        <TextBlock Text="库洛双栖" FontSize="17" FontWeight="Bold" Foreground="#F4F9FC"/>
        <Border Background="#163A3E" CornerRadius="5" Padding="7,2" Margin="9,0,0,0" VerticalAlignment="Center">
-        <TextBlock Text="v1.4 正式版" FontSize="10.5" Foreground="#78EFE4"/>
+        <TextBlock Name="VersionBadge" Text="v1.4.1 Beta" FontSize="11" Foreground="#78EFE4"/>
        </Border>
       </StackPanel>
       <TextBlock Text="KuroTwin · 非官方双服助手" FontSize="10.5" Foreground="#748D9F" Margin="0,2,0,0"/>
@@ -85,14 +98,14 @@
       <Border Background="#10202B" CornerRadius="10" Padding="12,10" Margin="0,0,0,8">
        <StackPanel>
         <TextBlock Text="按需添加，随时可还原" FontSize="12" FontWeight="SemiBold" Foreground="#CEE1EC"/>
-        <TextBlock Text="官服入口始终保留；B 服和额外客户端只在你应用设置后写入启动器。" FontSize="11" Foreground="#7C96A8" LineHeight="17" Margin="0,4,0,0"/>
+        <TextBlock Text="官服入口可按需显示或隐藏；所有更改都在应用后才写入启动器。" FontSize="11" Foreground="#7C96A8" LineHeight="17" Margin="0,4,0,0"/>
        </StackPanel>
       </Border>
       <Button Name="RestoreNav" Content="还原原版启动器" Style="{StaticResource SidebarDanger}"/>
-      <TextBlock Text="v1.4.0 正式版 · 非官方工具" FontSize="10.5" Foreground="#5B7486" Margin="4,7,0,0"/>
+      <TextBlock Name="VersionFooter" Text="v1.4.1 Beta · 非官方工具" FontSize="11" Foreground="#829CAF" Margin="4,7,0,0"/>
      </StackPanel>
      <StackPanel>
-      <TextBlock Text="工作台" FontSize="10.5" Foreground="#617B8E" Margin="8,0,0,8"/>
+      <TextBlock Text="入口显示" FontSize="10.5" Foreground="#829CAF" Margin="8,0,0,8"/>
       <Button Name="NavHome" Content="入口设置" Style="{StaticResource NavButton}" Margin="0,0,0,5"/>
       <Button Name="NavExtras" Content="额外客户端" Style="{StaticResource NavButton}" Margin="0,0,0,5"/>
       <Button Name="NavPaths" Content="默认游戏路径" Style="{StaticResource NavButton}" Margin="0,0,0,5"/>
@@ -141,70 +154,52 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="14"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <Border Name="WwCard" Grid.Column="0" Background="#121F2B" BorderBrush="#223646" BorderThickness="1" CornerRadius="12" Padding="16,14">
          <StackPanel>
-          <Grid>
-           <StackPanel Orientation="Horizontal">
-            <Border Width="40" Height="40" CornerRadius="11" Background="#17343F">
-             <TextBlock Text="鸣" FontSize="17" FontWeight="Bold" Foreground="#7EEBE3" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-             <TextBlock Text="鸣潮" FontSize="15.5" FontWeight="Bold" Foreground="#F1F7FA"/>
-             <Border Background="#1A2C3A" CornerRadius="4" Padding="6,1" HorizontalAlignment="Left" Margin="0,4,0,0">
-              <TextBlock Text="官服 · 默认显示" FontSize="10" Foreground="#A8C0D2"/>
-             </Border>
-            </StackPanel>
+          <StackPanel Orientation="Horizontal">
+           <Border Width="40" Height="40" CornerRadius="11" Background="#17343F">
+            <TextBlock Text="鸣" FontSize="17" FontWeight="Bold" Foreground="#7EEBE3" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+           </Border>
+           <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+            <TextBlock Text="鸣潮" FontSize="15.5" FontWeight="Bold" Foreground="#F1F7FA"/>
+            <TextBlock Name="WwAppliedText" Text="上次应用：仅官服" FontSize="11" Foreground="#8FA7B9" Margin="0,3,0,0"/>
            </StackPanel>
-           <ToggleButton Name="WwBiliToggle" Style="{StaticResource SwitchToggle}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,0,0" AutomationProperties.Name="添加鸣潮 B 服入口"/>
-          </Grid>
+          </StackPanel>
           <Border Height="1" Background="#1E3040" Margin="0,12,0,10"/>
-          <Grid>
-           <TextBlock Text="添加 B 服入口" FontSize="12.5" FontWeight="SemiBold" Foreground="#DDEAF2"/>
-           <TextBlock Name="WwBiliState" Text="未添加" FontSize="11.5" Foreground="#7F98AA" HorizontalAlignment="Right"/>
+          <Grid Margin="0,0,0,7">
+           <TextBlock Text="启动器入口" FontSize="12.5" FontWeight="SemiBold" Foreground="#DDEAF2"/>
+           <TextBlock Name="WwBiliState" Text="与上次应用一致" FontSize="11" Foreground="#8FA7B9" HorizontalAlignment="Right"/>
           </Grid>
-          <TextBlock Name="WwBiliHint" Text="仅保留鸣潮官服入口，不改动启动器。" FontSize="11.5" Foreground="#8FA7B9" LineHeight="18" Margin="0,5,0,0"/>
-          <Border Name="WwOfficialBox" Visibility="Collapsed" Background="#0F1A24" CornerRadius="8" Padding="10,8" Margin="0,10,0,0">
-           <Grid>
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
-             <TextBlock Text="同时显示官服入口" FontSize="11.5" FontWeight="SemiBold" Foreground="#D7E7F0"/>
-             <TextBlock Name="WwOfficialHint" Text="关闭后启动器只显示鸣潮 B 服入口，不再看到官服鸣潮。" FontSize="10.5" Foreground="#7F98AA" LineHeight="16" Margin="0,2,0,0"/>
-            </StackPanel>
-            <ToggleButton Name="WwOfficialToggle" Grid.Column="1" Style="{StaticResource SwitchToggle}" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="鸣潮同时显示官服入口"/>
-           </Grid>
-          </Border>
+          <Grid Margin="0,0,0,9">
+           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+           <RadioButton Name="WwModeOfficial" Content="仅官服" GroupName="WwModeGroup" Style="{StaticResource SegmentRadio}" Margin="0,0,2,0" AutomationProperties.Name="鸣潮仅显示官服"/>
+           <RadioButton Name="WwModeBoth" Grid.Column="1" Content="官服 + B 服" GroupName="WwModeGroup" Style="{StaticResource SegmentRadio}" Margin="2,0" AutomationProperties.Name="鸣潮显示官服和 B 服"/>
+           <RadioButton Name="WwModeBili" Grid.Column="2" Content="仅 B 服" GroupName="WwModeGroup" Style="{StaticResource SegmentRadio}" Margin="2,0,0,0" AutomationProperties.Name="鸣潮仅显示 B 服"/>
+          </Grid>
+          <TextBlock Name="WwBiliHint" Text="只显示鸣潮官服。" FontSize="11.5" Foreground="#8FA7B9" LineHeight="18"/>
          </StackPanel>
         </Border>
         <Border Name="PgrCard" Grid.Column="2" Background="#121F2B" BorderBrush="#223646" BorderThickness="1" CornerRadius="12" Padding="16,14">
          <StackPanel>
-          <Grid>
-           <StackPanel Orientation="Horizontal">
-            <Border Width="40" Height="40" CornerRadius="11" Background="#36232D">
-             <TextBlock Text="战" FontSize="17" FontWeight="Bold" Foreground="#FF9BAA" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-             <TextBlock Text="战双帕弥什" FontSize="15.5" FontWeight="Bold" Foreground="#F1F7FA"/>
-             <Border Background="#1A2C3A" CornerRadius="4" Padding="6,1" HorizontalAlignment="Left" Margin="0,4,0,0">
-              <TextBlock Text="官服 · 默认显示" FontSize="10" Foreground="#A8C0D2"/>
-             </Border>
-            </StackPanel>
+          <StackPanel Orientation="Horizontal">
+           <Border Width="40" Height="40" CornerRadius="11" Background="#36232D">
+            <TextBlock Text="战" FontSize="17" FontWeight="Bold" Foreground="#FF9BAA" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+           </Border>
+           <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
+            <TextBlock Text="战双帕弥什" FontSize="15.5" FontWeight="Bold" Foreground="#F1F7FA"/>
+            <TextBlock Name="PgrAppliedText" Text="上次应用：仅官服" FontSize="11" Foreground="#8FA7B9" Margin="0,3,0,0"/>
            </StackPanel>
-           <ToggleButton Name="PgrBiliToggle" Style="{StaticResource SwitchToggle}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,0,0" AutomationProperties.Name="添加战双 B 服入口"/>
-          </Grid>
+          </StackPanel>
           <Border Height="1" Background="#1E3040" Margin="0,12,0,10"/>
-          <Grid>
-           <TextBlock Text="添加 B 服入口" FontSize="12.5" FontWeight="SemiBold" Foreground="#DDEAF2"/>
-           <TextBlock Name="PgrBiliState" Text="未添加" FontSize="11.5" Foreground="#7F98AA" HorizontalAlignment="Right"/>
+          <Grid Margin="0,0,0,7">
+           <TextBlock Text="启动器入口" FontSize="12.5" FontWeight="SemiBold" Foreground="#DDEAF2"/>
+           <TextBlock Name="PgrBiliState" Text="与上次应用一致" FontSize="11" Foreground="#8FA7B9" HorizontalAlignment="Right"/>
           </Grid>
-          <TextBlock Name="PgrBiliHint" Text="仅保留战双官服入口，不改动启动器。" FontSize="11.5" Foreground="#8FA7B9" LineHeight="18" Margin="0,5,0,0"/>
-          <Border Name="PgrOfficialBox" Visibility="Collapsed" Background="#0F1A24" CornerRadius="8" Padding="10,8" Margin="0,10,0,0">
-           <Grid>
-            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-            <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
-             <TextBlock Text="同时显示官服入口" FontSize="11.5" FontWeight="SemiBold" Foreground="#D7E7F0"/>
-             <TextBlock Name="PgrOfficialHint" Text="关闭后启动器只显示战双 B 服入口，不再看到官服战双。" FontSize="10.5" Foreground="#7F98AA" LineHeight="16" Margin="0,2,0,0"/>
-            </StackPanel>
-            <ToggleButton Name="PgrOfficialToggle" Grid.Column="1" Style="{StaticResource SwitchToggle}" HorizontalAlignment="Right" VerticalAlignment="Center" AutomationProperties.Name="战双同时显示官服入口"/>
-           </Grid>
-          </Border>
+          <Grid Margin="0,0,0,9">
+           <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+           <RadioButton Name="PgrModeOfficial" Content="仅官服" GroupName="PgrModeGroup" Style="{StaticResource SegmentRadio}" Margin="0,0,2,0" AutomationProperties.Name="战双仅显示官服"/>
+           <RadioButton Name="PgrModeBoth" Grid.Column="1" Content="官服 + B 服" GroupName="PgrModeGroup" Style="{StaticResource SegmentRadio}" Margin="2,0" AutomationProperties.Name="战双显示官服和 B 服"/>
+           <RadioButton Name="PgrModeBili" Grid.Column="2" Content="仅 B 服" GroupName="PgrModeGroup" Style="{StaticResource SegmentRadio}" Margin="2,0,0,0" AutomationProperties.Name="战双仅显示 B 服"/>
+          </Grid>
+          <TextBlock Name="PgrBiliHint" Text="只显示战双官服。" FontSize="11.5" Foreground="#8FA7B9" LineHeight="18"/>
          </StackPanel>
         </Border>
        </Grid>
@@ -223,7 +218,7 @@
         </Grid>
        </Border>
        <Border Background="#0F1A24" CornerRadius="9" Padding="12,9" Margin="0,11,0,0">
-        <TextBlock Text="应用设置时会自动关闭正在运行的库洛启动器与切服守护。未开启任何 B 服入口时，只打开官方启动器，不添加额外入口。" FontSize="11" Foreground="#7891A4" LineHeight="17"/>
+        <TextBlock Text="应用设置时会关闭库洛启动器与守护；请提前保存游戏进度。助手会尝试正常关闭游戏，不会为赶进度强制结束未退出的游戏。" FontSize="11" Foreground="#7891A4" LineHeight="17"/>
        </Border>
       </StackPanel>
       <!-- 额外客户端页 -->

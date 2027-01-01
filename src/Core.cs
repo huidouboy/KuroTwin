@@ -17,9 +17,16 @@ using System.Threading.Tasks;
 
 [assembly:AssemblyTitle("库洛双栖 KuroTwin")]
 [assembly:AssemblyDescription("鸣潮、战双官服及按需添加 B 服入口的共享包体助手（非官方）")]
-[assembly:AssemblyVersion("1.4.0.0")]
-[assembly:AssemblyFileVersion("1.4.0.0")]
-[assembly:AssemblyInformationalVersion("1.4.0")]
+[assembly:AssemblyVersion("1.4.1.0")]
+[assembly:AssemblyFileVersion("1.4.1.0")]
+[assembly:AssemblyInformationalVersion(AppInfo.InformationalVersion)]
+
+static class AppInfo {
+ internal const string Version="1.4.1";
+ internal const string InformationalVersion="1.4.1-beta";
+ internal const string DisplayVersion="v1.4.1 Beta";
+ internal const string UserAgent="KuroTwin/1.4.1-beta (Windows x64)";
+}
 
 static class Trust {
  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
@@ -64,6 +71,39 @@ static class Trust {
 }
 sealed class Busy : Exception {public Busy():base("请退出鸣潮和战双，并右键系统托盘中的库洛游戏图标选择退出。退出后再继续。"){}}
 sealed class Access : Exception {public Access():base("当前账户无法写入安装目录。可用管理员权限重试。"){}}
+sealed class GameBusy : Exception {public GameBusy():base("游戏正在运行，退出游戏后会自动继续切换。"){}}
+
+static class ProcessUtil {
+ internal static string FullPath(Process p){try{return p.MainModule.FileName;}catch{return null;}}
+ internal static bool Under(string root,string path){
+    if(String.IsNullOrEmpty(root)||String.IsNullOrEmpty(path))return false;
+    try{
+        string baseDir=Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;
+        string full=Path.GetFullPath(path);
+        return full.StartsWith(baseDir,StringComparison.OrdinalIgnoreCase);
+    }catch{return false;}
+ }
+ internal static bool BelongsToGame(Process p,string gameDir){
+    try{if(p.HasExited)return false;}catch{return false;}
+    return Under(gameDir,FullPath(p));
+ }
+ // 自动关闭游戏前至少确认它确实是库洛客户端，避免误伤其他使用 Client-Win64-Shipping 的 UE 游戏。
+ internal static bool IsKuroGameProcess(string name,string path){
+    if(String.IsNullOrEmpty(path))return false;
+    try{
+        string exeDir=Path.GetDirectoryName(path),gameDir=null,mainExe=null;
+        if(name=="Client-Win64-Shipping"){
+            var d=new DirectoryInfo(exeDir);
+            if(d.Parent==null||d.Parent.Parent==null||d.Parent.Parent.Parent==null)return false;
+            gameDir=d.Parent.Parent.Parent.FullName;mainExe="Wuthering Waves.exe";
+        }else if(name=="Wuthering Waves"||name=="PGR"){
+            gameDir=exeDir;mainExe=name+".exe";
+            if(!String.Equals(Path.GetFileName(path),mainExe,StringComparison.OrdinalIgnoreCase))return false;
+        }else return false;
+        return File.Exists(Path.Combine(gameDir,mainExe))&&File.Exists(Path.Combine(gameDir,"launcherDownloadConfig.json"));
+    }catch{return false;}
+ }
+}
 // 独立发现的游戏客户端（官方启动器之外先下载的 B 服客户端，或独立渠道启动器里的客户端）。
 sealed class FoundClient {
  public string game {get;set;}          // ww / pgr
@@ -259,8 +299,20 @@ sealed class Inventory {
     return result;
  }
  internal static bool Running(string root){
-    foreach(var n in new[]{"launcher_main","launcher_updater","KRInstallExternal","PGR","Wuthering Waves","Client-Win64-Shipping","launcher"})foreach(var proc in Process.GetProcessesByName(n))
-    using(proc){try{if(!proc.HasExited&&(n!="launcher"||String.Equals(proc.MainModule.FileName,Launcher(root),StringComparison.OrdinalIgnoreCase)))return true;}catch{return true;}}
+    foreach(var n in new[]{"launcher_main","launcher_updater","KRInstallExternal","PGR","Wuthering Waves","Client-Win64-Shipping","launcher"}){
+     foreach(var proc in Process.GetProcessesByName(n)) using(proc){
+      try{
+       if(proc.HasExited)continue;
+       string path=ProcessUtil.FullPath(proc);
+       if(n=="launcher"){if(path!=null&&String.Equals(Path.GetFullPath(path),Launcher(root),StringComparison.OrdinalIgnoreCase))return true;continue;}
+       if(n=="launcher_main"||n=="launcher_updater"||n=="KRInstallExternal"){
+        if(path==null||ProcessUtil.Under(root,path))return true;
+       }else{
+        if(path==null||ProcessUtil.IsKuroGameProcess(n,path))return true;
+       }
+      }catch{return true;}
+     }
+    }
     return false;
  }
 }
@@ -293,14 +345,14 @@ static class Blocker {
         }
       }catch{}
     }
-    // 正在运行的游戏（先尝试正常关闭窗口，超时后结束进程）
+    // 正在运行的游戏：先核对真实客户端路径，再尝试正常关闭；不强制结束未退出的游戏。
     foreach(string name in new[]{"Wuthering Waves","Client-Win64-Shipping","PGR"}){
       foreach(var p in Process.GetProcessesByName(name)) using(p){
         try{
           if(p.HasExited) continue;
+          if(!ProcessUtil.IsKuroGameProcess(name,ProcessUtil.FullPath(p))) continue;
           try{ p.CloseMainWindow(); }catch{}
-          if(!p.WaitForExit(1200)){ p.Kill(); p.WaitForExit(3500); }
-          if(!closed.Contains("游戏进程")) closed.Add("游戏进程");
+          if(p.WaitForExit(5000)&&p.HasExited&&!closed.Contains("游戏进程")) closed.Add("游戏进程");
         }catch{}
       }
     }

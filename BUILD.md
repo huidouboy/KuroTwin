@@ -37,7 +37,8 @@
 
 `KuroTwin.exe` 同时兼任切服守护：助手应用配置后会把自身复制为 `<启动器根>\KuroBiliBackup\KuroTwinGuard.exe`，注册到当前用户的 `HKCU\...\Run`，并以 `--guard` 启动。运行时数据位于 `<启动器根>\KuroBiliBackup`：
 
-- `features.json`（`schema: 2`）：官方启动器入口设置，`wwBili / pgrBili` 控制是否添加 B 服入口（默认关闭）；`wwOfficial / pgrOfficial` 控制启用 B 服时是否同时显示对应官服入口（缺失时默认 `true`；未启用 B 服时强制 `true`）。旧版 v1.3 的 `schema: 2` 计划存在且无此文件时，首次读取沿用旧版已启用的 B 服状态。
+- `features.json`（`schema: 2`）：入口草稿设置，`wwBili / pgrBili` 控制是否添加 B 服入口（默认关闭）；`wwOfficial / pgrOfficial` 控制启用 B 服时是否同时显示对应官服入口（缺失时默认 `true`；未启用 B 服时强制 `true`）。旧版 v1.3 的 `schema: 2` 计划存在且无此文件时，首次读取沿用旧版已启用的 B 服状态。v1.4.1 Beta 会立即保存草稿，但不因此直接写入启动器。
+- `features.applied.json`（v1.4.1 Beta 新增）：上次成功应用时的入口设置快照，用于区分“上次应用”和“待应用草稿”。
 - `paths.json`：每个游戏的默认（第一份）游戏包体路径设置 `wwPinned / wwDir / pgrPinned / pgrDir`。`pinned=true` 且目录非空时，`Engine.Run` 把目录作为 `overrides.ww` / `overrides.pgr` 传给 `engine.py`，由 `resolve_game_dir` 强制选中并校验目录包含 `Wuthering Waves.exe` / `PGR.exe` 与 `launcherDownloadConfig.json`；`pinned=false` 时沿用自动检测。路径设置即改即存，只有应用配置 / 打开启动器时才写入启动器。
 - `extras.json`：额外客户端列表（独立目录、渠道、合成身份与资源编号）。只含官服入口的额外客户端不需要组件仓库或守护。
 - `channels\plan.json`（`schema: 3`）：本次配置生成的共享目录、`biliEnabled` / `baseChannel` 开关、`adaptive` 标记、额外客户端与渠道清单地址。

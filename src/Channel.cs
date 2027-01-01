@@ -98,6 +98,16 @@ sealed class FeaturesFile {
 
 static class FeaturesStore {
     internal static string PathFor(string root) { return Path.Combine(root, "KuroBiliBackup", "features.json"); }
+    internal static string AppliedPathFor(string root) { return Path.Combine(root, "KuroBiliBackup", "features.applied.json"); }
+    static FeaturesFile Normalize(FeaturesFile f) {
+        if (f == null) f = new FeaturesFile();
+        if (f.wwOfficial == null) f.wwOfficial = true;
+        if (f.pgrOfficial == null) f.pgrOfficial = true;
+        if (!f.wwBili) f.wwOfficial = true;
+        if (!f.pgrBili) f.pgrOfficial = true;
+        f.schema = 2;
+        return f;
+    }
     internal static FeaturesFile Load(string root) {
         FeaturesFile f = null;
         string path = PathFor(root);
@@ -106,8 +116,7 @@ static class FeaturesStore {
         } catch { f = null; }
         if (f == null) {
             f = new FeaturesFile();
-            // 从 v1.3 升级：旧版本默认写入过两个 B 服入口时保留其已启用状态；
-            // 全新安装或从未配置过 B 服时一律默认关闭，由用户在设置中自行开启。
+            // 从 v1.3 升级：旧版本默认写入过两个 B 服入口时保留其已启用状态。
             try {
                 string plan = Path.Combine(root, "KuroBiliBackup", "channels", "plan.json");
                 if (File.Exists(plan)) {
@@ -119,19 +128,22 @@ static class FeaturesStore {
                 }
             } catch { }
         }
-        if (f.wwOfficial == null) f.wwOfficial = true;
-        if (f.pgrOfficial == null) f.pgrOfficial = true;
-        if (!f.wwBili) f.wwOfficial = true;
-        if (!f.pgrBili) f.pgrOfficial = true;
-        f.schema = 2;
-        return f;
+        return Normalize(f);
+    }
+    internal static FeaturesFile LoadApplied(string root) {
+        try { if (File.Exists(AppliedPathFor(root))) return Normalize(ChanFiles.ReadJson<FeaturesFile>(AppliedPathFor(root))); } catch { }
+        return Load(root);
     }
     internal static void Save(string root, FeaturesFile f) {
-        if (f == null) f = new FeaturesFile();
-        if (f.wwOfficial == null) f.wwOfficial = true;
-        if (f.pgrOfficial == null) f.pgrOfficial = true;
-        f.schema = 2;
-        ChanFiles.WriteJson(PathFor(root), f);
+        ChanFiles.WriteJson(PathFor(root), Normalize(f));
+    }
+    internal static void SaveDraft(string root, FeaturesFile f) {
+        // 第一次保存草稿前留下已应用快照，避免应用失败后把草稿误认为当前状态。
+        if (!File.Exists(AppliedPathFor(root))) SaveApplied(root, Load(root));
+        Save(root, f);
+    }
+    internal static void SaveApplied(string root, FeaturesFile f) {
+        ChanFiles.WriteJson(AppliedPathFor(root), Normalize(f));
     }
 }
 
@@ -522,7 +534,7 @@ static class ChanFiles {
     }
     internal static byte[] HttpGetBytes(string url, int timeoutMs, CancellationToken ct) {
         var req = (HttpWebRequest)WebRequest.Create(url);
-        req.UserAgent = "KuroTwin/1.4 (Windows x64)";
+        req.UserAgent = AppInfo.UserAgent;
         req.Timeout = timeoutMs; req.ReadWriteTimeout = timeoutMs; req.AllowAutoRedirect = true;
         using (ct.Register(req.Abort))
         using (var resp = (HttpWebResponse)req.GetResponse())
@@ -638,7 +650,7 @@ static class ChanFiles {
                 }
                 string url = cdn + "/" + (baseUrl.Length > 0 ? baseUrl + "/" : "") + path;
                 var req = (HttpWebRequest)WebRequest.Create(url);
-                req.UserAgent = "KuroTwin/1.4 (Windows x64)";
+                req.UserAgent = AppInfo.UserAgent;
                 req.Timeout = 30000; req.ReadWriteTimeout = 60000; req.AllowAutoRedirect = true;
                 if (have > 0) req.AddRange(have);
                 using (ct.Register(req.Abort))
@@ -742,7 +754,14 @@ sealed class ChannelRuntime {
         foreach (var name in g.processNames) {
             if (String.IsNullOrEmpty(name)) continue;
             foreach (var p in System.Diagnostics.Process.GetProcessesByName(name)) {
-                using (p) { try { if (!p.HasExited) return true; } catch { return true; } }
+                using (p) {
+                    try {
+                        if (p.HasExited) continue;
+                        string path = ProcessUtil.FullPath(p);
+                        // 路径不可读时保持保守阻塞；可读时必须属于当前共享游戏目录。
+                        if (path == null || ProcessUtil.Under(g.dir, path)) return true;
+                    } catch { return true; }
+                }
             }
         }
         return false;
@@ -1007,10 +1026,11 @@ sealed class ChannelRuntime {
             var v = g.channels[target];
             if (v != null && v.files != null && StoreSizesMatch(g, target, v.files, true)) {
                 v.version = installedVer;
-                if (!AppliedMatches(g, target)) Apply(g, target);
+                if (!AppliedMatches(g, target)) { if (GameRunning(g)) throw new GameBusy(); Apply(g, target); }
                 Save(); return true;
             }
             SyncChannel(g, target, progress, ct);
+            if (GameRunning(g)) throw new GameBusy();
             Apply(g, target);
             Save();
             return true;
@@ -1018,6 +1038,7 @@ sealed class ChannelRuntime {
         // 切换前先把当前渠道在游戏目录中的最新文件收进它的仓库（保留启动器更新写入的内容）
         Absorb(g, g.applied);
         SyncChannel(g, target, progress, ct);
+        if (GameRunning(g)) throw new GameBusy();
         Apply(g, target);
         Save();
         return true;
